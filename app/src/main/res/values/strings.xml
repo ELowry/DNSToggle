@@ -96,6 +96,10 @@
 	<string name="error_empty_dns_host">Private DNS cannot be enabled while host address is empty</string>
 	<!-- Toast error message shown when an invalid hostname format is entered. -->
 	<string name="error_invalid_dns_host">Invalid DNS host address format</string>
+	<!-- Validation error shown when the user enters a raw IPv4 or IPv6 address as a Private DNS hostname. -->
+	<string name="error_ip_not_supported_dns_host">Android Private DNS requires a domain name (DoT), not an IP address</string>
+	<!-- Validation error shown when the user enters an https:// URL or port number instead of a plain hostname. -->
+	<string name="error_url_or_port_dns_host">Enter only a hostname (e.g. dns.nextdns.io), without https:// or ports</string>
 
 	<!-- Main UI - Status -->
 	<!-- Status text label shown when a DNS connection is currently being verified. -->
