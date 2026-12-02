@@ -1,0 +1,4 @@
+- Ajout des profils VPN par application pour définir un DNS dédié ou contourner l'override VPN (nécessite Shizuku ou root). Inclut un filtre IP/sous-réseau optionnel pour les VPN à profils multiples.
+- Prise en charge des alternatives à Shizuku et amélioration de la détection du root.
+- Amélioration de la fiabilité de l'automatisation Wi-Fi et VPN.
+- Correction d'un problème où l'auto-enregistrement Wi-Fi écrasait le DNS par défaut ainsi que plusieurs bugs d'interface mineurs.

@@ -88,26 +88,6 @@ class MainPermissionHandler(
 		foregroundPermissionLauncher.launch(permissions)
 	}
 
-	private fun showBackgroundLocationRationale() {
-		PermissionDialogHelper.showBackgroundLocationRationale(
-			context = activity,
-			onAccept = {
-				requestBackgroundLocationPermission()
-			},
-			onDecline = {
-				checkSsidPermissions(requestIfNotGranted = false)
-				onRegistrationUpdateRequired()
-				checkNotificationPermission()
-			}
-		)
-	}
-
-	private fun requestBackgroundLocationPermission() {
-		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-			backgroundPermissionLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
-		}
-	}
-
 	fun checkNotificationPermission() {
 		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
 			if (!PermissionHelper.hasNotificationPermission(activity)) {
@@ -127,6 +107,26 @@ class MainPermissionHandler(
 					notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
 				}
 			}
+		}
+	}
+
+	private fun showBackgroundLocationRationale() {
+		PermissionDialogHelper.showBackgroundLocationRationale(
+			context = activity,
+			onAccept = {
+				requestBackgroundLocationPermission()
+			},
+			onDecline = {
+				checkSsidPermissions(requestIfNotGranted = false)
+				onRegistrationUpdateRequired()
+				checkNotificationPermission()
+			}
+		)
+	}
+
+	private fun requestBackgroundLocationPermission() {
+		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+			backgroundPermissionLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
 		}
 	}
 

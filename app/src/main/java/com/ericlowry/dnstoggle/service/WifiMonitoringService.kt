@@ -20,12 +20,16 @@ import com.ericlowry.dnstoggle.R
 import com.ericlowry.dnstoggle.data.Constants
 import com.ericlowry.dnstoggle.data.DnsPolicyEvaluator
 import com.ericlowry.dnstoggle.data.repository.NetworkProfileRepository
+import com.ericlowry.dnstoggle.data.repository.VpnProfileRepository
+import com.ericlowry.dnstoggle.data.repository.VpnRepository
 import com.ericlowry.dnstoggle.ui.MainActivity
+import com.ericlowry.dnstoggle.util.ShizukuUtils
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
 /**
@@ -53,9 +57,20 @@ class WifiMonitoringService : Service() {
 
 	private val preferenceChangeListener =
 		SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+			if (key == Constants.PREF_IS_IN_VPN_OVERRIDE ||
+				key == Constants.PREF_ACTIVE_VPN_PROFILE_OVERRIDE ||
+				key == Constants.PREF_ACTIVE_SSID_OVERRIDE
+			) {
+				TileServiceCompat.requestListeningState(
+					this@WifiMonitoringService,
+					ComponentName(this@WifiMonitoringService, DnsToggleService::class.java)
+				)
+			}
 			val policyKeys = listOf(
 				Constants.PREF_VPN_OVERRIDE_ENABLED,
 				Constants.PREF_VPN_DNS_HOSTNAME,
+				Constants.PREF_VPN_DNS_MODE,
+				Constants.PREF_VPN_PROFILES_ENABLED,
 				Constants.PREF_CONNECTIVITY_WATCHDOG_ENABLED,
 				Constants.PREF_CONNECTIVITY_WATCHDOG_PROBE_TARGETS
 			)
@@ -100,6 +115,19 @@ class WifiMonitoringService : Service() {
 		}
 
 		serviceScope.launch {
+			VpnProfileRepository.vpnProfiles.collect {
+				DnsPolicyEvaluator.evaluate(
+					this@WifiMonitoringService,
+					serviceScope,
+					tracker.currentNetwork.value,
+					tracker.getActiveNetworks(),
+					watchdogManager,
+					cachedDnsMode
+				)
+			}
+		}
+
+		serviceScope.launch {
 			tracker.currentNetwork.collect { network ->
 				DnsPolicyEvaluator.evaluate(
 					this@WifiMonitoringService,
@@ -111,18 +139,50 @@ class WifiMonitoringService : Service() {
 				)
 			}
 		}
+
+		serviceScope.launch {
+			VpnRepository.vpnDnsHostname.drop(1).collect {
+				DnsPolicyEvaluator.evaluate(
+					this@WifiMonitoringService,
+					serviceScope,
+					tracker.currentNetwork.value,
+					tracker.getActiveNetworks(),
+					watchdogManager,
+					cachedDnsMode
+				)
+			}
+		}
+
+		serviceScope.launch {
+			ShizukuUtils.isBinderAlive.drop(1).collect {
+				DnsPolicyEvaluator.evaluate(
+					this@WifiMonitoringService,
+					serviceScope,
+					tracker.currentNetwork.value,
+					tracker.getActiveNetworks(),
+					watchdogManager,
+					cachedDnsMode
+				)
+			}
+		}
 	}
 
 	override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
 		val notification = createPersistentNotification()
-		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-			startForeground(
-				Constants.NOTIFICATION_ID_FOREGROUND,
-				notification,
-				ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
-			)
-		} else {
-			startForeground(Constants.NOTIFICATION_ID_FOREGROUND, notification)
+		try {
+			if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+				startForeground(
+					Constants.NOTIFICATION_ID_FOREGROUND,
+					notification,
+					ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
+				)
+			} else {
+				startForeground(Constants.NOTIFICATION_ID_FOREGROUND, notification)
+			}
+		} catch (e: Exception) {
+			android.util.Log.e("WifiMonitoringService", "Failed to start foreground service", e)
+			stopSelf()
+			return START_NOT_STICKY
 		}
 		tracker.startTracking()
 		return START_STICKY
@@ -130,27 +190,28 @@ class WifiMonitoringService : Service() {
 
 	override fun onDestroy() {
 		tracker.stopTracking()
-		serviceScope.cancel()
 		watchdogManager.cancelAll()
+		serviceScope.cancel()
 		contentResolver.unregisterContentObserver(dnsSettingsObserver)
 
 		val app = application as DnsToggleApplication
 		val prefs = app.getPrefs()
 		prefs.unregisterOnSharedPreferenceChangeListener(preferenceChangeListener)
 
-		if (prefs.getBoolean(Constants.PREF_IS_IN_VPN_OVERRIDE, false)) {
-			prefs.edit { putBoolean(Constants.PREF_IS_IN_VPN_OVERRIDE, false) }
-		}
-		if (prefs.getString(Constants.PREF_ACTIVE_SSID_OVERRIDE, null) != null) {
-			DnsPolicyEvaluator.restorePreferredDns(
-				this,
-				watchdogManager,
-				immediate = true
-			)
-			prefs.edit { putString(Constants.PREF_ACTIVE_SSID_OVERRIDE, null) }
-		}
+		val hadVpnOverride = prefs.getBoolean(Constants.PREF_IS_IN_VPN_OVERRIDE, false) ||
+				prefs.getString(Constants.PREF_ACTIVE_VPN_PROFILE_OVERRIDE, null) != null
+		val hadSsidOverride = prefs.getString(Constants.PREF_ACTIVE_SSID_OVERRIDE, null) != null
 
 		app.detectedSsid = null
+		if (hadVpnOverride || hadSsidOverride) {
+			prefs.edit {
+				putBoolean(Constants.PREF_IS_IN_VPN_OVERRIDE, false)
+				remove(Constants.PREF_ACTIVE_VPN_PROFILE_OVERRIDE)
+				remove(Constants.PREF_ACTIVE_SSID_OVERRIDE)
+			}
+			DnsPolicyEvaluator.restorePreferredDnsImmediateOnShutdown(this, watchdogManager)
+		}
+
 		super.onDestroy()
 	}
 

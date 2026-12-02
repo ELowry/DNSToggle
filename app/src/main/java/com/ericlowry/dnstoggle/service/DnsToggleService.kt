@@ -162,9 +162,17 @@ class DnsToggleService : TileService() {
 					sharedPreferences.getString(Constants.PREF_ACTIVE_SSID_OVERRIDE, null)
 
 				val prefix = when {
-					isInVpn -> "🛡️ "
-					ssidOverride != null -> "🛜 "
-					else -> ""
+					isInVpn -> {
+						"🛡️ "
+					}
+
+					ssidOverride != null -> {
+						"🛜 "
+					}
+
+					else -> {
+						""
+					}
 				}
 
 				tile.subtitle = if (state == Tile.STATE_ACTIVE) {

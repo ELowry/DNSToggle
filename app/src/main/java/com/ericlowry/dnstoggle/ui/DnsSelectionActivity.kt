@@ -26,6 +26,7 @@ import com.ericlowry.dnstoggle.data.DnsManager
 import com.ericlowry.dnstoggle.data.repository.AppSettingsRepository
 import com.ericlowry.dnstoggle.data.repository.HostnameRepository
 import com.ericlowry.dnstoggle.data.repository.NetworkProfileRepository
+import com.ericlowry.dnstoggle.data.repository.VpnRepository
 import com.ericlowry.dnstoggle.service.UsbDebuggingTileService
 import com.ericlowry.dnstoggle.util.AuthManager
 import com.ericlowry.dnstoggle.util.EncryptionManager
@@ -40,6 +41,7 @@ import kotlinx.coroutines.launch
 class DnsSelectionActivity : AppCompatActivity() {
 
 	private var isAuthPassed = false
+	private var isFinishingAnimated = false
 
 	override fun onCreate(savedInstanceState: Bundle?) {
 		super.onCreate(savedInstanceState)
@@ -141,8 +143,6 @@ class DnsSelectionActivity : AppCompatActivity() {
 			.start()
 	}
 
-	private var isFinishingAnimated = false
-
 	private fun setupPopup(hostnames: List<DnsHostname>) {
 		val dialogView = LayoutInflater.from(this)
 			.inflate(R.layout.dialog_dns_selection, findViewById(android.R.id.content), false)
@@ -164,10 +164,11 @@ class DnsSelectionActivity : AppCompatActivity() {
 		val profiles = NetworkProfileRepository.networkProfiles.value ?: emptyList()
 		val activeProfile = profiles.find { it.ssid == currentSsid }
 
-		val isOverrideHostContext = currentSsid != null && autoSaveHost
-		val isOverrideStateContext = currentSsid != null && autoSaveState
+		val isInVpnOverride = prefs.getBoolean(Constants.PREF_IS_IN_VPN_OVERRIDE, false)
+		val isOverrideHostContext = !isInVpnOverride && currentSsid != null && autoSaveHost
+		val isOverrideStateContext = !isInVpnOverride && currentSsid != null && autoSaveState
 		val isShadowedContext =
-			currentSsid != null && !autoSaveHost && !autoSaveState && activeProfile != null
+			!isInVpnOverride && currentSsid != null && !autoSaveHost && !autoSaveState && activeProfile != null
 
 		val currentProfile = if (isOverrideHostContext || isOverrideStateContext) {
 			activeProfile
@@ -179,6 +180,11 @@ class DnsSelectionActivity : AppCompatActivity() {
 			prefs.getString(Constants.PREF_DYNAMIC_APP_NAME, getString(R.string.app_name))
 
 		when {
+			isInVpnOverride -> {
+				tvSsidContext.text = getString(R.string.qs_vpn_shadowed_warning)
+				tvSsidContext.visibility = View.VISIBLE
+			}
+
 			isOverrideHostContext -> {
 				tvSsidContext.text = getString(R.string.qs_hostname_context, currentSsid)
 				tvSsidContext.visibility = View.VISIBLE
@@ -189,7 +195,9 @@ class DnsSelectionActivity : AppCompatActivity() {
 				tvSsidContext.visibility = View.VISIBLE
 			}
 
-			else -> tvSsidContext.visibility = View.GONE
+			else -> {
+				tvSsidContext.visibility = View.GONE
+			}
 		}
 
 		val listContainer = dialogView.findViewById<LinearLayout>(R.id.dnsListContainer)
@@ -201,6 +209,38 @@ class DnsSelectionActivity : AppCompatActivity() {
 		val globalMode = prefs.getString(Constants.PREF_PREFERRED_DNS_MODE, systemMode)
 		val enableStrictOff = prefs.getBoolean(Constants.PREF_ENABLE_STRICT_OFF_OPTION, false)
 		val globalSpecifier = getGlobalFallbackHostname()
+
+		val activeVpnProfileKey = prefs.getString(Constants.PREF_ACTIVE_VPN_PROFILE_OVERRIDE, null)
+		val isGlobalVpnOverrideContext = isInVpnOverride && activeVpnProfileKey == null
+		val isPerAppVpnOverrideContext = isInVpnOverride && activeVpnProfileKey != null
+
+		val effectiveMode = when {
+			isGlobalVpnOverrideContext -> {
+				VpnRepository.vpnDnsMode.value
+			}
+
+			isPerAppVpnOverrideContext -> {
+				systemMode
+			}
+
+			else -> {
+				globalMode
+			}
+		}
+
+		val effectiveSpecifier = when {
+			isGlobalVpnOverrideContext -> {
+				VpnRepository.vpnDnsHostname.value
+			}
+
+			isPerAppVpnOverrideContext -> {
+				Settings.Global.getString(contentResolver, Constants.SETTINGS_PRIVATE_DNS_SPECIFIER)
+			}
+
+			else -> {
+				globalSpecifier
+			}
+		}
 
 		fun selectOption(selectedIndex: Int, onSelected: () -> Unit) {
 			listContainer.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
@@ -290,7 +330,7 @@ class DnsSelectionActivity : AppCompatActivity() {
 			val hostname = dnsEntry.hostname
 
 			val isGlobalMatch =
-				(hostname == globalSpecifier && globalMode == Constants.DNS_MODE_HOSTNAME)
+				(hostname == effectiveSpecifier && effectiveMode == Constants.DNS_MODE_HOSTNAME)
 			val isOverrideMatch =
 				(activeProfile?.isEnabled == true && activeProfile.targetHostname == hostname)
 
@@ -342,7 +382,7 @@ class DnsSelectionActivity : AppCompatActivity() {
 			listContainer.addView(itemView)
 		}
 
-		val isGlobalOffMatch = (globalMode == Constants.DNS_MODE_OPPORTUNISTIC)
+		val isGlobalOffMatch = (effectiveMode == Constants.DNS_MODE_OPPORTUNISTIC)
 		val isOverrideOffMatch =
 			(activeProfile?.isEnabled == false && (activeProfile.targetMode == null || activeProfile.targetMode == Constants.DNS_MODE_OPPORTUNISTIC))
 
@@ -378,11 +418,7 @@ class DnsSelectionActivity : AppCompatActivity() {
 
 		val autoItemView = createListItem(
 			parent = listContainer,
-			text = if (enableStrictOff) {
-				getString(R.string.off_automatic_label)
-			} else {
-				getString(R.string.off_automatic_label)
-			},
+			text = getString(R.string.off_automatic_label),
 			secondaryText = null,
 			subtitleText = offSubtitle,
 			isCardChecked = isOffCardChecked,
@@ -408,7 +444,7 @@ class DnsSelectionActivity : AppCompatActivity() {
 		listContainer.addView(autoItemView)
 
 		if (enableStrictOff) {
-			val isGlobalStrictMatch = (globalMode == Constants.DNS_MODE_OFF)
+			val isGlobalStrictMatch = (effectiveMode == Constants.DNS_MODE_OFF)
 			val isOverrideStrictMatch =
 				(activeProfile?.isEnabled == false && activeProfile.targetMode == Constants.DNS_MODE_OFF)
 

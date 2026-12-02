@@ -10,6 +10,8 @@ import com.ericlowry.dnstoggle.DnsToggleApplication
 import com.ericlowry.dnstoggle.data.BackupConfig
 import com.ericlowry.dnstoggle.data.Constants
 import com.ericlowry.dnstoggle.util.NetworkUtils
+import com.ericlowry.dnstoggle.util.VpnDumpParser
+import com.ericlowry.dnstoggle.util.VpnIdentityResolver
 import kotlinx.serialization.json.Json
 
 /**
@@ -35,6 +37,8 @@ object DnsSettingsRepository {
 		val backupConfig = BackupConfig(
 			hostnames = HostnameRepository.dnsHostnames.value ?: emptyList(),
 			networkProfiles = NetworkProfileRepository.networkProfiles.value ?: emptyList(),
+			vpnProfiles = VpnProfileRepository.vpnProfiles.value ?: emptyList(),
+			vpnProfilesEnabled = VpnRepository.vpnProfilesEnabled.value,
 			autoSaveState = sharedPreferences.getBoolean(Constants.PREF_AUTO_SAVE_STATE, false),
 			autoSaveHost = sharedPreferences.getBoolean(Constants.PREF_AUTO_SAVE_HOST, false),
 			vpnOverride = VpnRepository.vpnOverrideEnabled.value,
@@ -45,7 +49,7 @@ object DnsSettingsRepository {
 				false
 			),
 			disableDnsTest = sharedPreferences.getBoolean(Constants.PREF_DISABLE_DNS_TEST, false),
-			showToast = sharedPreferences.getBoolean(Constants.PREF_SHOW_TOAST, false),
+			showToast = sharedPreferences.getBoolean(Constants.PREF_SHOW_TOAST, true),
 			enableStrictOff = sharedPreferences.getBoolean(
 				Constants.PREF_ENABLE_STRICT_OFF_OPTION,
 				false
@@ -93,6 +97,33 @@ object DnsSettingsRepository {
 
 			if (config.networkProfiles.isNotEmpty()) {
 				NetworkProfileRepository.updateNetworkProfilesFromBackup(config.networkProfiles)
+			}
+
+			if (config.vpnProfiles.isNotEmpty()) {
+				val validVpnProfiles = config.vpnProfiles
+					.filter { VpnDumpParser.isValidPackageName(it.packageName) }
+					.map { profile ->
+						val cleanHost =
+							if (profile.targetHostname != null && !NetworkUtils.isValidDnsHostname(
+									profile.targetHostname
+								)
+							) {
+								null
+							} else {
+								profile.targetHostname
+							}
+						val trimmedFilter = profile.addressFilter?.trim()?.ifBlank { null }
+						val cleanFilter = if (VpnDumpParser.isValidAddressFilter(trimmedFilter)) {
+							trimmedFilter
+						} else {
+							null
+						}
+						profile.copy(targetHostname = cleanHost, addressFilter = cleanFilter)
+					}
+				VpnProfileRepository.updateVpnProfilesFromBackup(validVpnProfiles)
+				if (!config.enableStrictOff) {
+					VpnProfileRepository.sanitizeStrictOffProfiles()
+				}
 			}
 
 			val currentStoredAuthMode = AppSettingsRepository.getStoredAuthMode()
@@ -144,6 +175,10 @@ object DnsSettingsRepository {
 			if (!config.enableStrictOff) {
 				NetworkProfileRepository.sanitizeStrictOffProfiles()
 			}
+
+			val shouldEnableVpnProfiles =
+				config.vpnProfilesEnabled && VpnIdentityResolver.isElevatedEnvironmentVisible()
+			VpnRepository.setVpnProfilesEnabled(shouldEnableVpnProfiles)
 			true
 		} catch (e: Exception) {
 			Log.e("DnsSettingsRepository", "Failed to import config", e)

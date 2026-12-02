@@ -2,7 +2,10 @@ package com.ericlowry.dnstoggle.data
 
 import android.app.Application
 import android.content.ComponentName
+import android.content.Context
 import android.database.ContentObserver
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
@@ -16,12 +19,17 @@ import com.ericlowry.dnstoggle.data.repository.AppSettingsRepository
 import com.ericlowry.dnstoggle.data.repository.HostnameRepository
 import com.ericlowry.dnstoggle.data.repository.NetworkProfileRepository
 import com.ericlowry.dnstoggle.data.repository.SecurityRepository
+import com.ericlowry.dnstoggle.data.repository.VpnProfileRepository
 import com.ericlowry.dnstoggle.data.repository.VpnRepository
 import com.ericlowry.dnstoggle.service.DnsToggleService
 import com.ericlowry.dnstoggle.service.TileServiceCompat
 import com.ericlowry.dnstoggle.util.EncryptionManager
 import com.ericlowry.dnstoggle.util.NetworkUtils
+import com.ericlowry.dnstoggle.util.ShizukuUtils
+import com.ericlowry.dnstoggle.util.VpnIdentityResolver
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -34,6 +42,7 @@ class DnsViewModel(application: Application) : AndroidViewModel(application) {
 
 	var ioDispatcher = Dispatchers.IO
 	var isUnlockedForSession: Boolean = false
+	private var elevatedRefreshJob: Job? = null
 
 	private val _privateDnsMode = MutableLiveData<String?>()
 	val privateDnsMode: LiveData<String?> = _privateDnsMode
@@ -106,6 +115,24 @@ class DnsViewModel(application: Application) : AndroidViewModel(application) {
 	private val _activeSsidOverride = MutableLiveData<String?>()
 	val activeSsidOverride: LiveData<String?> = _activeSsidOverride
 
+	private val _vpnProfiles = MutableLiveData<List<VpnProfile>>(emptyList())
+	val vpnProfiles: LiveData<List<VpnProfile>> = _vpnProfiles
+
+	private val _vpnProfilesEnabled = MutableLiveData<Boolean>()
+	val vpnProfilesEnabled: LiveData<Boolean> = _vpnProfilesEnabled
+
+	private val _elevatedMethodDetected = MutableLiveData<Boolean>()
+	val elevatedMethodDetected: LiveData<Boolean> = _elevatedMethodDetected
+
+	private val _activeVpnProfileOverride = MutableLiveData<String?>()
+	val activeVpnProfileOverride: LiveData<String?> = _activeVpnProfileOverride
+
+	private val _isElevatedEnvironmentVisible = MutableLiveData<Boolean>()
+	val isElevatedEnvironmentVisible: LiveData<Boolean> = _isElevatedEnvironmentVisible
+
+	private val _isElevatedAccessActive = MutableLiveData<Boolean>()
+	val isElevatedAccessActive: LiveData<Boolean> = _isElevatedAccessActive
+
 	private val _currentSsid = MutableLiveData<String?>(null)
 	val currentSsid: LiveData<String?> = _currentSsid
 
@@ -125,9 +152,14 @@ class DnsViewModel(application: Application) : AndroidViewModel(application) {
 	init {
 		refreshSystemSettings()
 
+		_elevatedMethodDetected.value = VpnRepository.elevatedMethodDetected.value
+
 		// Repositories observation
 		viewModelScope.launch {
 			NetworkProfileRepository.networkProfiles.collect { _networkProfiles.postValue(it) }
+		}
+		viewModelScope.launch {
+			VpnProfileRepository.vpnProfiles.collect { _vpnProfiles.postValue(it ?: emptyList()) }
 		}
 		viewModelScope.launch {
 			HostnameRepository.dnsHostnames.collect { refreshDisplayList() }
@@ -143,6 +175,15 @@ class DnsViewModel(application: Application) : AndroidViewModel(application) {
 		}
 		viewModelScope.launch {
 			VpnRepository.vpnDnsMode.collect { _vpnDnsMode.postValue(it) }
+		}
+		viewModelScope.launch {
+			VpnRepository.vpnProfilesEnabled.collect { _vpnProfilesEnabled.postValue(it) }
+		}
+		viewModelScope.launch {
+			VpnRepository.elevatedMethodDetected.drop(1).collect {
+				_elevatedMethodDetected.postValue(it)
+				refreshElevatedCapabilities()
+			}
 		}
 
 		// Settings observation from AppSettingsRepository
@@ -171,7 +212,17 @@ class DnsViewModel(application: Application) : AndroidViewModel(application) {
 			AppSettingsRepository.isInVpnOverride.collect { _isInVpnOverride.postValue(it) }
 		}
 		viewModelScope.launch {
-			AppSettingsRepository.activeSsidOverride.collect { _activeSsidOverride.postValue(it) }
+			AppSettingsRepository.activeSsidOverride.collect {
+				_activeSsidOverride.postValue(it)
+				refreshCurrentSsid()
+			}
+		}
+		viewModelScope.launch {
+			AppSettingsRepository.activeVpnProfileOverride.collect {
+				_activeVpnProfileOverride.postValue(
+					it
+				)
+			}
 		}
 		viewModelScope.launch {
 			AppSettingsRepository.connectivityWatchdogEnabled.collect {
@@ -206,6 +257,14 @@ class DnsViewModel(application: Application) : AndroidViewModel(application) {
 		viewModelScope.launch {
 			ReachabilityManager.reachabilityStates.collect { _dnsReachability.postValue(it) }
 		}
+
+		viewModelScope.launch {
+			ShizukuUtils.isBinderAlive.drop(1).collect {
+				refreshElevatedCapabilities()
+			}
+		}
+
+		refreshElevatedCapabilities()
 
 		getApplication<Application>().contentResolver.apply {
 			registerContentObserver(
@@ -244,21 +303,168 @@ class DnsViewModel(application: Application) : AndroidViewModel(application) {
 		}
 	}
 
+	/**
+	 * Refreshes elevated capability visibility and active status asynchronously.
+	 */
+	fun refreshElevatedCapabilities() {
+		elevatedRefreshJob?.cancel()
+		elevatedRefreshJob = viewModelScope.launch(ioDispatcher) {
+			val visible = VpnIdentityResolver.isElevatedEnvironmentVisible()
+			val active = visible && VpnIdentityResolver.isElevatedAccessActive()
+			_isElevatedEnvironmentVisible.postValue(visible)
+			_isElevatedAccessActive.postValue(active)
+		}
+	}
+
+	/**
+	 * Requests elevated access (Shizuku or Root) to enable per-app VPN profiles.
+	 *
+	 * @param onResult Callback dispatched on main thread with grant outcome
+	 */
+	fun requestVpnProfilesAccess(onResult: (Boolean) -> Unit) {
+		viewModelScope.launch(ioDispatcher) {
+			val granted = VpnIdentityResolver.requestElevatedAccess()
+			if (granted) {
+				VpnRepository.setVpnProfilesEnabled(true)
+			}
+			refreshElevatedCapabilities()
+			withContext(Dispatchers.Main) {
+				onResult(granted)
+			}
+		}
+	}
+
+	/**
+	 * Sets whether per-app VPN profiles are enabled.
+	 *
+	 * @param enabled True to enable per-app VPN profiles
+	 */
+	fun setVpnProfilesEnabled(enabled: Boolean) {
+		VpnRepository.setVpnProfilesEnabled(enabled)
+	}
+
+	/**
+	 * Resets elevated detection preference and hides per-app VPN profiles UI until elevated access is available.
+	 */
+	fun hideVpnProfilesUntilAvailable() {
+		VpnRepository.resetElevatedDetectionAndHide()
+		refreshElevatedCapabilities()
+	}
+
+	/**
+	 * Saves or updates a per-app VPN profile.
+	 *
+	 * @param existingProfile Existing profile being updated or null
+	 * @param packageName Target VPN app package name
+	 * @param isEnabled True if Private DNS rule is active
+	 * @param targetHostname Custom hostname or null
+	 * @param targetMode Custom mode string or null
+	 * @param addressFilter Optional IP/CIDR filter string
+	 */
+	fun saveVpnProfile(
+		existingProfile: VpnProfile?,
+		packageName: String,
+		isEnabled: Boolean,
+		targetHostname: String?,
+		targetMode: String?,
+		addressFilter: String?
+	) {
+		VpnProfileRepository.upsertVpnProfile(
+			packageName = packageName,
+			isEnabled = isEnabled,
+			targetHostname = targetHostname,
+			targetMode = targetMode,
+			addressFilter = addressFilter,
+			existingProfileToReplace = existingProfile
+		)
+	}
+
+	/**
+	 * Toggles the enabled state of a per-app VPN profile.
+	 *
+	 * @param profile Profile instance to toggle
+	 */
+	fun toggleVpnProfile(profile: VpnProfile) {
+		val nextEnabled = !profile.isEnabled
+		val nextMode = if (nextEnabled) {
+			null
+		} else {
+			profile.targetMode?.takeIf { it != Constants.DNS_MODE_BYPASS }
+				?: AppSettingsRepository.defaultOffMode.value
+		}
+		VpnProfileRepository.upsertVpnProfile(
+			packageName = profile.packageName,
+			isEnabled = nextEnabled,
+			targetHostname = profile.targetHostname,
+			targetMode = nextMode,
+			addressFilter = profile.addressFilter,
+			existingProfileToReplace = profile
+		)
+	}
+
+	/**
+	 * Removes a per-app VPN profile.
+	 *
+	 * @param profile Profile instance to remove
+	 */
+	fun removeVpnProfile(profile: VpnProfile) {
+		VpnProfileRepository.removeVpnProfile(profile)
+	}
+
+	/**
+	 * Updates the reordered VPN profiles list.
+	 *
+	 * @param newList Reordered list of VpnProfile instances
+	 */
+	fun updateVpnProfileOrder(newList: List<VpnProfile>) {
+		VpnProfileRepository.updateVpnProfilesOrder(newList)
+	}
+
+	/**
+	 * Resolves active VPN app package name if connected.
+	 *
+	 * @param onResolved Callback dispatched on main thread with package name or null
+	 */
+	fun resolveSuggestedVpnPackage(onResolved: (String?) -> Unit) {
+		viewModelScope.launch(ioDispatcher) {
+			val cm =
+				getApplication<Application>().getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+			val activeNet = cm.activeNetwork
+			val caps = activeNet?.let { cm.getNetworkCapabilities(it) }
+			val isVpn = caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+
+			val pkg =
+				if (isVpn && VpnIdentityResolver.isElevatedEnvironmentVisible()) {
+					VpnIdentityResolver.resolveActiveVpnPackage(getApplication())
+				} else {
+					null
+				}
+
+			withContext(Dispatchers.Main) {
+				onResolved(pkg)
+			}
+		}
+	}
+
 	fun upsertNetworkProfile(
 		ssid: String,
 		isEnabled: Boolean,
 		targetHostname: String? = null,
 		isAutoDetected: Boolean = false,
 		isUnsaved: Boolean = false,
-		preserveExistingHostname: Boolean = false
+		preserveExistingHostname: Boolean = false,
+		targetMode: String? = null,
+		preserveExistingMode: Boolean = false
 	) {
 		NetworkProfileRepository.upsertNetworkProfile(
-			ssid,
-			isEnabled,
-			targetHostname,
-			isAutoDetected,
-			isUnsaved,
-			preserveExistingHostname
+			ssid = ssid,
+			isEnabled = isEnabled,
+			targetHostname = targetHostname,
+			isAutoDetected = isAutoDetected,
+			isUnsaved = isUnsaved,
+			preserveExistingHostname = preserveExistingHostname,
+			targetMode = targetMode,
+			preserveExistingMode = preserveExistingMode
 		)
 	}
 
@@ -407,8 +613,13 @@ class DnsViewModel(application: Application) : AndroidViewModel(application) {
 		val encryptedHostname = encryptedPrefs.getString(Constants.PREF_LAST_USED_HOSTNAME, null)
 		val lastUsed = encryptedHostname?.let {
 			when (val result = EncryptionManager.decrypt(it)) {
-				is EncryptionManager.DecryptResult.Success -> result.data
-				else -> null
+				is EncryptionManager.DecryptResult.Success -> {
+					result.data
+				}
+
+				else -> {
+					null
+				}
 			}
 		}
 		if (!lastUsed.isNullOrEmpty()) {

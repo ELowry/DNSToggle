@@ -208,6 +208,64 @@
 	<string name="vpn_override_toggle_label">Enable VPN Override</string>
 	<!-- Setting title for selecting which DNS to use when a VPN is active. -->
 	<string name="vpn_dns_label">DNS on VPN</string>
+	<!-- Setting title indicating the default DNS configuration applied when a VPN is connected. -->
+	<string name="vpn_default_dns_label">Default DNS on VPN</string>
+	<!-- Section header title for managing per-app VPN DNS profiles. -->
+	<string name="vpn_profiles_header">VPN App Profiles</string>
+	<!-- Feature title for per-app VPN profiles. -->
+	<string name="vpn_profiles_enable_title">Per-App VPN Profiles</string>
+	<!-- Feature summary explaining per-app VPN profiles requiring Shizuku or root. -->
+	<string name="vpn_profiles_enable_summary">Set custom Private DNS rules or exceptions for specific VPN apps using Shizuku or root.</string>
+	<!-- Toast/dialog message when Shizuku or root permission is missing for per-app VPN profiles. -->
+	<string name="vpn_profiles_access_denied">Shizuku or root permission is required to detect active VPN apps.</string>
+	<!-- Banner message explaining saved VPN profiles are paused when Shizuku/root is unavailable. -->
+	<string name="vpn_profiles_offline_notice">Shizuku or root is currently unavailable. Saved VPN app profiles are paused until access is restored.</string>
+	<!-- Button text to attempt reconnecting to Shizuku/root. -->
+	<string name="vpn_profiles_retry_access">Reconnect</string>
+	<!-- Button text to hide per-app VPN profiles section until Shizuku or root becomes available. -->
+	<string name="vpn_profiles_hide_until_available">Hide until Shizuku or root is available</string>
+	<!-- Dialog title to add a new per-app VPN profile. -->
+	<string name="add_vpn_profile">Add VPN Profile</string>
+	<!-- Dialog title to edit an existing per-app VPN profile. -->
+	<string name="edit_vpn_profile">Edit VPN Profile</string>
+	<!-- Dialog confirmation message when removing a per-app VPN profile. -->
+	<string name="delete_vpn_profile_confirm">Remove this VPN profile?</string>
+	<!-- Label and dialog title for selecting a VPN application. -->
+	<string name="select_vpn_app">VPN App</string>
+	<!-- Placeholder text prompting the user to select a VPN application. -->
+	<string name="select_vpn_app_prompt">Select VPN App</string>
+	<!-- List item option to manually enter a custom Android application package name. -->
+	<string name="vpn_custom_package_option">Custom package name…</string>
+	<!-- Text input hint for entering a custom application package name. -->
+	<string name="vpn_custom_package_hint">Application package name</string>
+	<!-- Placeholder example for the custom package name input field. -->
+	<string name="vpn_custom_package_placeholder">com.example.vpn</string>
+	<!-- Toast error message when an invalid Android package name is entered. -->
+	<string name="error_invalid_package_name">Invalid application package name</string>
+	<!-- Toast error message when an invalid VPN tunnel IP or CIDR filter is entered. -->
+	<string name="error_invalid_address_filter">Invalid IP address or CIDR subnet filter</string>
+	<!-- Toast message shown when trying to choose VPN DNS without any saved custom hostnames. -->
+	<string name="vpn_no_hostnames_configured">Add a custom DNS hostname first to select a VPN DNS provider.</string>
+	<!-- Text input hint for the optional VPN tunnel IP or DNS address filter. -->
+	<string name="vpn_address_filter_hint">Tunnel IP or DNS filter (optional)</string>
+	<!-- Placeholder example for the VPN address filter input field. -->
+	<string name="vpn_address_filter_placeholder">e.g. 10.8.0.0/24</string>
+	<!-- Formatted VPN profile title displaying app name and address filter. %1$s is app label, %2$s is address filter. -->
+	<string name="vpn_profile_name_with_filter">%1$s (%2$s)</string>
+	<!-- Option label to bypass VPN override rules and retain current Wi-Fi or global Private DNS setting. -->
+	<string name="vpn_profile_bypass_label">Bypass VPN Override</string>
+	<!-- Subtitle explaining the bypass option. -->
+	<string name="vpn_profile_bypass_subtitle">Keep Wi-Fi or global Private DNS setting</string>
+	<!-- Option label to turn off Private DNS when the VPN is active. -->
+	<string name="vpn_profile_off_single_label">Disable Private DNS</string>
+	<!-- Status card text when Private DNS is overridden by a per-app VPN profile. %1$s is app label, %2$s is target DNS state. -->
+	<string name="status_override_vpn_profile">Overridden by VPN Profile (%1$s: %2$s)</string>
+	<!-- Status card text indicating a VPN profile is in bypass mode. %1$s is app label. -->
+	<string name="status_override_vpn_bypassed">VPN Override Bypassed (%1$s)</string>
+	<!-- Notification text when a per-app VPN profile DNS rule is applied. %1$s is app label. -->
+	<string name="notif_vpn_profile_dns_applied">VPN profile DNS applied (%1$s)</string>
+	<!-- Warning notice displayed when Shizuku/root is missing while VPN profiles are enabled. -->
+	<string name="warning_vpn_detection_unavailable">VPN app detection unavailable. Start Shizuku or grant root to apply VPN app profiles.</string>
 	<!-- Warning text explaining that notification permissions are required for VPN override. -->
 	<string name="vpn_permission_notice">Notification permission is required for background automation.</string>
 	<!-- Dialog message shown when the selected VPN DNS hostname is removed. -->
@@ -365,6 +423,8 @@
 	<string name="qs_hostname_context">Hostname changes apply to %s</string>
 	<!-- Warning in the Quick Settings dialog that global settings are being changed while an override is active. %s is the overriding network name. -->
 	<string name="qs_shadowed_warning">Modifying global settings.\n%s override active.</string>
+	<!-- Warning in the Quick Settings dialog that Private DNS is currently overridden by a VPN policy. -->
+	<string name="qs_vpn_shadowed_warning">Overridden by VPN policy</string>
 	<!-- Badge text shown in the DNS selection list indicating which hostname is currently forced by an active Wi-Fi override. Max 10-15 characters. -->
 	<string name="badge_wifi_override">OVERRIDE</string>
 	<!-- Toast notification when a custom hostname is successfully saved. -->

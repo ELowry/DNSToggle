@@ -18,9 +18,10 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@org.robolectric.annotation.Config(application = DnsToggleApplication::class, sdk = [34])
+@Config(application = DnsToggleApplication::class, sdk = [34])
 class DnsManagerTest {
 
 	private lateinit var app: DnsToggleApplication
@@ -87,6 +88,8 @@ class DnsManagerTest {
 		app.detectedSsid = "TestSSID"
 
 		DnsManager.togglePrivateDns(app, enabled = false, isFromTile = true)
+
+		org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
 
 		assertEquals(
 			Constants.DNS_MODE_HOSTNAME,

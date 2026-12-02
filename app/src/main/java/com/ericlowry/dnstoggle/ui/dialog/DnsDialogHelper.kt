@@ -154,13 +154,7 @@ object DnsDialogHelper {
 		val autoItemView = createDnsListItem(
 			activity,
 			listContainer,
-			if (enableStrictOff) {
-				activity.getString(R.string.off_automatic_label)
-			} else {
-				activity.getString(
-					R.string.off_automatic_label
-				)
-			},
+			activity.getString(R.string.off_automatic_label),
 			null,
 			isAutoActive,
 			currentPos++,

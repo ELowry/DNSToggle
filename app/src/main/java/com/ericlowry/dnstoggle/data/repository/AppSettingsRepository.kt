@@ -66,22 +66,32 @@ object AppSettingsRepository {
 	private val _activeSsidOverride = MutableStateFlow<String?>(null)
 	val activeSsidOverride: StateFlow<String?> = _activeSsidOverride.asStateFlow()
 
+	private val _activeVpnProfileOverride = MutableStateFlow<String?>(null)
+	val activeVpnProfileOverride: StateFlow<String?> = _activeVpnProfileOverride.asStateFlow()
+
 	private val preferenceChangeListener =
 		SharedPreferences.OnSharedPreferenceChangeListener { prefs, key ->
 			when (key) {
-				Constants.PREF_AUTO_SAVE_STATE -> _autoSaveStateEnabled.value =
-					prefs.getBoolean(key, false)
+				Constants.PREF_AUTO_SAVE_STATE -> {
+					_autoSaveStateEnabled.value = prefs.getBoolean(key, false)
+				}
 
-				Constants.PREF_AUTO_SAVE_HOST -> _autoSaveHostEnabled.value =
-					prefs.getBoolean(key, false)
+				Constants.PREF_AUTO_SAVE_HOST -> {
+					_autoSaveHostEnabled.value = prefs.getBoolean(key, false)
+				}
 
-				Constants.PREF_HIDE_LAUNCHER_ICON -> _hideLauncherIcon.value =
-					prefs.getBoolean(key, false)
+				Constants.PREF_HIDE_LAUNCHER_ICON -> {
+					_hideLauncherIcon.value = prefs.getBoolean(key, false)
+				}
 
-				Constants.PREF_DISABLE_DNS_TEST -> _disableDnsTest.value =
-					prefs.getBoolean(key, false)
+				Constants.PREF_DISABLE_DNS_TEST -> {
+					_disableDnsTest.value = prefs.getBoolean(key, false)
+				}
 
-				Constants.PREF_SHOW_TOAST -> _showToastEnabled.value = prefs.getBoolean(key, true)
+				Constants.PREF_SHOW_TOAST -> {
+					_showToastEnabled.value = prefs.getBoolean(key, true)
+				}
+
 				Constants.PREF_AUTH_MODE -> {
 					val modeName = prefs.getString(key, Constants.AuthMode.NONE.name)
 					val baseMode = try {
@@ -96,31 +106,46 @@ object AppSettingsRepository {
 					}
 				}
 
-				Constants.PREF_IS_IN_VPN_OVERRIDE -> _isInVpnOverride.value =
-					prefs.getBoolean(key, false)
+				Constants.PREF_IS_IN_VPN_OVERRIDE -> {
+					_isInVpnOverride.value = prefs.getBoolean(key, false)
+				}
 
-				Constants.PREF_ACTIVE_SSID_OVERRIDE -> _activeSsidOverride.value =
-					prefs.getString(key, null)
+				Constants.PREF_ACTIVE_SSID_OVERRIDE -> {
+					_activeSsidOverride.value = prefs.getString(key, null)
+				}
 
-				Constants.PREF_CONNECTIVITY_WATCHDOG_ENABLED -> _connectivityWatchdogEnabled.value =
-					prefs.getBoolean(key, false)
+				Constants.PREF_ACTIVE_VPN_PROFILE_OVERRIDE -> {
+					_activeVpnProfileOverride.value = prefs.getString(key, null)
+				}
 
-				Constants.PREF_CONNECTIVITY_WATCHDOG_DEBOUNCE_SECONDS -> _connectivityWatchdogDebounceSeconds.value =
-					prefs.getInt(key, Constants.CONNECTIVITY_WATCHDOG_DEFAULT_DEBOUNCE_SECONDS)
+				Constants.PREF_CONNECTIVITY_WATCHDOG_ENABLED -> {
+					_connectivityWatchdogEnabled.value = prefs.getBoolean(key, false)
+				}
 
-				Constants.PREF_CONNECTIVITY_WATCHDOG_PROBE_TARGETS -> _connectivityWatchdogProbeTargets.value =
-					prefs.getString(key, Constants.CONNECTIVITY_WATCHDOG_DEFAULT_PROBE_TARGETS)
-						?: Constants.CONNECTIVITY_WATCHDOG_DEFAULT_PROBE_TARGETS
+				Constants.PREF_CONNECTIVITY_WATCHDOG_DEBOUNCE_SECONDS -> {
+					_connectivityWatchdogDebounceSeconds.value =
+						prefs.getInt(key, Constants.CONNECTIVITY_WATCHDOG_DEFAULT_DEBOUNCE_SECONDS)
+				}
 
-				Constants.PREF_ENABLE_STRICT_OFF_OPTION -> _enableStrictOffOption.value =
-					prefs.getBoolean(key, false)
+				Constants.PREF_CONNECTIVITY_WATCHDOG_PROBE_TARGETS -> {
+					_connectivityWatchdogProbeTargets.value =
+						prefs.getString(key, Constants.CONNECTIVITY_WATCHDOG_DEFAULT_PROBE_TARGETS)
+							?: Constants.CONNECTIVITY_WATCHDOG_DEFAULT_PROBE_TARGETS
+				}
 
-				Constants.PREF_DEFAULT_OFF_MODE -> _defaultOffMode.value =
-					prefs.getString(key, Constants.DNS_MODE_OPPORTUNISTIC)
-						?: Constants.DNS_MODE_OPPORTUNISTIC
+				Constants.PREF_ENABLE_STRICT_OFF_OPTION -> {
+					_enableStrictOffOption.value = prefs.getBoolean(key, false)
+				}
 
-				Constants.PREF_VPN_HOSTNAME_REMOVED_WARNING -> _vpnHostnameRemovedWarning.value =
-					prefs.getBoolean(key, false)
+				Constants.PREF_DEFAULT_OFF_MODE -> {
+					_defaultOffMode.value =
+						prefs.getString(key, Constants.DNS_MODE_OPPORTUNISTIC)
+							?: Constants.DNS_MODE_OPPORTUNISTIC
+				}
+
+				Constants.PREF_VPN_HOSTNAME_REMOVED_WARNING -> {
+					_vpnHostnameRemovedWarning.value = prefs.getBoolean(key, false)
+				}
 			}
 		}
 
@@ -180,6 +205,8 @@ object AppSettingsRepository {
 			sharedPreferences.getBoolean(Constants.PREF_IS_IN_VPN_OVERRIDE, false)
 		_activeSsidOverride.value =
 			sharedPreferences.getString(Constants.PREF_ACTIVE_SSID_OVERRIDE, null)
+		_activeVpnProfileOverride.value =
+			sharedPreferences.getString(Constants.PREF_ACTIVE_VPN_PROFILE_OVERRIDE, null)
 
 		sharedPreferences.registerOnSharedPreferenceChangeListener(preferenceChangeListener)
 	}
@@ -270,6 +297,7 @@ object AppSettingsRepository {
 				VpnRepository.updateVpnDns(Constants.DNS_MODE_OPPORTUNISTIC, null)
 			}
 			NetworkProfileRepository.sanitizeStrictOffProfiles()
+			VpnProfileRepository.sanitizeStrictOffProfiles()
 		}
 	}
 

@@ -1,0 +1,4 @@
+- Added per-app VPN profiles to set custom DNS rules or bypass VPN Override for specific apps (requires Shizuku or root). Includes optional IP/subnet filtering for VPN apps with multiple profiles.
+- Added support for Shizuku alternatives and improved root detection.
+- Improved Wi-Fi and VPN automation reliability.
+- Fixed an issue where Wi-Fi auto-save could overwrite default DNS, along with small UI bugs.

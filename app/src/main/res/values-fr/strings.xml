@@ -30,22 +30,22 @@
 	<string name="toast_attempting_shizuku">Tentative d\'octroi via Shizuku…</string>
 	<string name="toast_attempting_root">Tentative d\'octroi via Root…</string>
 	<string name="toast_attempting_fallback">Tentative d\'octroi auto…</string>
-	<string name="grant_failed">L\'octroi via Shizuku/Root a échoué ou été refusé</string>
+	<string name="grant_failed">L\'octroi via Shizuku/Root a échoué ou a été refusé</string>
 	<string name="permission_granted">Autorisation accordée</string>
 	<string name="main_permission_title">Autorisation système requise</string>
-	<string name="main_permission_message">L\'application requiert une autorisation spéciale pour modifier les paramètres DNS privés.</string>
-	<string name="btn_fix_permission">Fixer</string>
+	<string name="main_permission_message">L\'application requiert une autorisation spéciale pour modifier les paramètres de DNS privé.</string>
+	<string name="btn_fix_permission">Corriger</string>
 	<string name="open_settings">Ouvrir les paramètres</string>
 
 	<!-- Main UI - DNS Management -->
 	<string name="private_dns">DNS privé</string>
 	<string name="disable_dns_test">Ignorer le test de connexion</string>
 	<string name="disable_dns_test_summary">Activez ceci uniquement si votre DNS fonctionne, mais que l\'application l\'affiche comme injoignable.</string>
-	<string name="custom_dns_provider">Fournisseur(s) DNS personnalisé</string>
+	<string name="custom_dns_provider">Fournisseur(s) DNS personnalisé(s)</string>
 	<string name="add_hostname">Ajouter une adresse</string>
 	<string name="add_hostname_desc">Enregistrer cette adresse active</string>
 	<string name="edit_hostname">Modifier l\'adresse</string>
-	<string name="dns_hostname_hint">Adresse DNS</string>
+	<string name="dns_hostname_hint">Serveur DNS</string>
 	<string name="dns_hostname_placeholder">dns.nextdns.io</string>
 	<string name="dns_label_hint">Surnom (optionnel)</string>
 	<string name="delete_hostname_confirm">Supprimer cette adresse?</string>
@@ -85,14 +85,14 @@
 	<string name="connectivity_watchdog_debounce_label">Délai avant désactivation</string>
 	<string name="connectivity_watchdog_targets_label">Serveurs de test</string>
 	<string name="connectivity_watchdog_targets_title">Serveurs de test de connectivité</string>
-	<string name="connectivity_watchdog_targets_hint">IPs séparées par des virgules</string>
+	<string name="connectivity_watchdog_targets_hint">Adresses IP</string>
 	<string name="connectivity_watchdog_targets_placeholder">9.9.9.9, 5.1.66.255</string>
 	<string name="connectivity_watchdog_debounce_custom">Personnalisé…</string>
 	<string name="connectivity_watchdog_debounce_invalid">Saisissez une valeur entre 5 et 300 secondes</string>
 	<string name="connectivity_watchdog_debounce_seconds_format">%ds</string>
-	<string name="notif_connectivity_watchdog_disabled">DNS privé désactivé et profil ajouté pour %s (problème de connexion)</string>
+	<string name="notif_connectivity_watchdog_disabled">DNS privé désactivé et profil Wi-Fi ajouté pour %s en raison d\'un problème de connexion</string>
 	<string name="notif_connectivity_watchdog_restored">Connectivité rétablie. DNS privé réactivé pour %s</string>
-	<string name="grant_permission_notice">Accès position/proximité (même en arrière-plan) requis pour vérifier le nom du Wi-Fi.</string>
+	<string name="grant_permission_notice">Autorisation de localisation/proximité (y compris en arrière-plan) requise pour vérifier le nom du réseau Wi-Fi.</string>
 	<string name="grant_permission_button">Accorder les autorisations</string>
 	<string name="permissions_permanently_denied">Les autorisations de position et d\'appareils à proximité ont été refusées. Veuillez les activer dans les paramètres de l\'application.</string>
 	<string name="notification_permission_explanation">Pour vous avertir des changements auto et garantir la surveillance, veuillez autoriser les notifications.</string>
@@ -107,11 +107,38 @@
 
 	<!-- Main UI - VPN Override -->
 	<string name="vpn_override_title">Override VPN</string>
-	<string name="vpn_override_summary">Changer auto le DNS privé lorsqu\'un VPN est connecté.</string>
+	<string name="vpn_override_summary">Changer automatiquement le DNS privé lorsqu\'un VPN est connecté.</string>
 	<string name="vpn_override_toggle_label">Activer l\'override VPN</string>
 	<string name="vpn_dns_label">DNS sous VPN</string>
-	<string name="vpn_permission_notice">L\'autorisation de notifications est requise pour l\'automatisation.</string>
-	<string name="vpn_hostname_removed_warning">L\'adresse DNS utilisée pour le VPN a été supprimée. L\'override VPN a été désactivé.</string>
+	<string name="vpn_default_dns_label">DNS par défaut sous VPN</string>
+	<string name="vpn_profiles_header">Profils d\'applications VPN</string>
+	<string name="vpn_profiles_enable_title">Profils VPN par application</string>
+	<string name="vpn_profiles_enable_summary">Définissez des règles DNS privées ou des exceptions pour des applications VPN spécifiques via Shizuku ou root.</string>
+	<string name="vpn_profiles_access_denied">L\'autorisation Shizuku ou root est requise pour détecter les applications VPN actives.</string>
+	<string name="vpn_profiles_offline_notice">Shizuku ou root n\'est pas disponible actuellement. Les profils d\'applications VPN sont en pause jusqu\'au rétablissement de l\'accès.</string>
+	<string name="vpn_profiles_retry_access">Reconnecter</string>
+	<string name="vpn_profiles_hide_until_available">Masquer jusqu\'à ce que Shizuku ou root soit disponible</string>
+	<string name="add_vpn_profile">Ajouter un profil VPN</string>
+	<string name="edit_vpn_profile">Modifier le profil VPN</string>
+	<string name="delete_vpn_profile_confirm">Supprimer ce profil VPN?</string>
+	<string name="select_vpn_app">Application VPN</string>
+	<string name="select_vpn_app_prompt">Sélectionner une application VPN</string>
+	<string name="vpn_custom_package_option">Nom de paquet personnalisé…</string>
+	<string name="vpn_custom_package_hint">Nom de paquet de l\'application</string>
+	<string name="vpn_custom_package_placeholder">com.example.vpn</string>
+	<string name="error_invalid_package_name">Nom de paquet d\'application non valide</string>
+	<string name="vpn_address_filter_hint">Filtre IP ou DNS du tunnel (optionnel)</string>
+	<string name="vpn_address_filter_placeholder">ex. 10.8.0.0/24</string>
+	<string name="vpn_profile_name_with_filter">%1$s (%2$s)</string>
+	<string name="vpn_profile_bypass_label">Contourner l\'override VPN</string>
+	<string name="vpn_profile_bypass_subtitle">Conserver le paramètre Wi-Fi ou le DNS privé global</string>
+	<string name="vpn_profile_off_single_label">Désactiver le DNS privé</string>
+	<string name="status_override_vpn_profile">Outrepassé par le profil VPN (%1$s: %2$s)</string>
+	<string name="status_override_vpn_bypassed">Override VPN contourné (%1$s)</string>
+	<string name="notif_vpn_profile_dns_applied">DNS du profil VPN appliqué (%1$s)</string>
+	<string name="warning_vpn_detection_unavailable">Détection des applications VPN indisponible. Démarrez Shizuku ou accordez l\'accès root pour appliquer les profils VPN.</string>
+	<string name="vpn_permission_notice">L\'autorisation de notification est requise pour l\'automatisation en arrière-plan.</string>
+	<string name="vpn_hostname_removed_warning">L\'adresse DNS utilisée précédemment pour le VPN a été supprimée. L\'override VPN a été désactivé.</string>
 
 	<!-- Main UI - Full Off Support -->
 	<string name="strict_off_mode_title">Autoriser la désactivation complète du DNS privé</string>
@@ -165,7 +192,7 @@
 	<string name="biometricErrorNoneEnrolled">Aucune système d\'authentification n\'est actif.</string>
 	<string name="biometricErrorSecurityUpdateRequired">Une mise à jour de sécurité est requise pour l\'authentification.</string>
 	<string name="biometricErrorUnsupported">Le système d\'authentification n\'est pas prise en charge sur cette version d\'Android.</string>
-	<string name="biometricErrorDefault">Authentification indisponible (Code d\'erreur : %1$d)</string>
+	<string name="biometricErrorDefault">Authentification indisponible (Code d\'erreur: %1$d)</string>
 
 	<!-- Backup/Restore -->
 	<string name="export">Exporter</string>

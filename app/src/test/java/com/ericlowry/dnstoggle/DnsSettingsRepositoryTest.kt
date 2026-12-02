@@ -2,15 +2,19 @@ package com.ericlowry.dnstoggle
 
 import androidx.test.core.app.ApplicationProvider
 import com.ericlowry.dnstoggle.data.Constants
+import com.ericlowry.dnstoggle.data.VpnProfile
+import com.ericlowry.dnstoggle.data.repository.DnsSettingsRepository
 import com.ericlowry.dnstoggle.data.repository.HostnameRepository
 import com.ericlowry.dnstoggle.data.repository.NetworkProfileRepository
 import com.ericlowry.dnstoggle.data.repository.SecurityRepository
+import com.ericlowry.dnstoggle.data.repository.VpnProfileRepository
 import com.ericlowry.dnstoggle.data.repository.VpnRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -28,12 +32,15 @@ class DnsSettingsRepositoryTest {
 		NetworkProfileRepository.ioDispatcher = testDispatcher
 		HostnameRepository.ioDispatcher = testDispatcher
 		VpnRepository.ioDispatcher = testDispatcher
+		VpnProfileRepository.ioDispatcher = testDispatcher
 
 		val context = ApplicationProvider.getApplicationContext<DnsToggleApplication>()
 		SecurityRepository.initialize()
 		VpnRepository.initialize(context)
+		VpnProfileRepository.initialize(context)
 		NetworkProfileRepository.initialize(context)
 		HostnameRepository.initialize(context)
+		DnsSettingsRepository.initialize(context)
 		testDispatcher.scheduler.advanceUntilIdle()
 	}
 
@@ -43,6 +50,7 @@ class DnsSettingsRepositoryTest {
 		NetworkProfileRepository.ioDispatcher = Dispatchers.IO
 		HostnameRepository.ioDispatcher = Dispatchers.IO
 		VpnRepository.ioDispatcher = Dispatchers.IO
+		VpnProfileRepository.ioDispatcher = Dispatchers.IO
 	}
 
 	@Test
@@ -155,5 +163,44 @@ class DnsSettingsRepositoryTest {
 
 		val hostnames = HostnameRepository.dnsHostnames.value
 		assertTrue(hostnames?.isEmpty() == true)
+	}
+
+	@Test
+	fun resetElevatedDetectionAndHide_resetsFlagsToFalse() = runTest {
+		VpnRepository.setElevatedMethodDetected(true)
+		VpnRepository.setVpnProfilesEnabled(true)
+
+		assertTrue(VpnRepository.elevatedMethodDetected.value)
+		assertTrue(VpnRepository.vpnProfilesEnabled.value)
+
+		VpnRepository.resetElevatedDetectionAndHide()
+
+		assertFalse(VpnRepository.elevatedMethodDetected.value)
+		assertFalse(VpnRepository.vpnProfilesEnabled.value)
+	}
+
+	@Test
+	fun exportAndImportConfig_preservesVpnProfiles() = runTest {
+		VpnRepository.setElevatedMethodDetected(true)
+		VpnRepository.setVpnProfilesEnabled(true)
+
+		val profile = VpnProfile(
+			packageName = "com.example.vpn",
+			isEnabled = true,
+			targetHostname = "custom.dns.net"
+		)
+		VpnProfileRepository.updateVpnProfilesFromBackup(listOf(profile))
+
+		val exportedJson = DnsSettingsRepository.exportConfigToJson()
+
+		VpnProfileRepository.updateVpnProfilesFromBackup(emptyList())
+		VpnRepository.setVpnProfilesEnabled(false)
+
+		val success = DnsSettingsRepository.importConfigFromJson(exportedJson)
+		assertTrue(success)
+
+		val importedProfiles = VpnProfileRepository.vpnProfiles.value
+		assertTrue(importedProfiles?.any { it.packageName == "com.example.vpn" } == true)
+		assertTrue(VpnRepository.vpnProfilesEnabled.value)
 	}
 }

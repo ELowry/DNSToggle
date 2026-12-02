@@ -41,13 +41,15 @@ By long-pressing the Quick Settings tile, you can access the configuration menu 
     - Automatically disable Private DNS for the current network if it causes connectivity issues, ensuring you never lose internet access.
 - **VPN Override**:  
   Automatically set a specific DNS hostname or choose how Private DNS behaves (Automatic or fully Disabled) when a VPN connection is detected.
+    - **Per-App VPN Profiles** _(requires Shizuku or root)_: Set custom Private DNS rules or bypass VPN Override for specific VPN apps.
+    - Optional tunnel IP or subnet filter to apply different rules to individual profiles within the same VPN app.
 - **Select DNS behavior when toggled Off**:  
   Optionally choose between Android's default "Automatic" or "Off" Private DNS setting throughout the app.
 - **Material You UI**:  
   Modern, dynamic interface that adapts to your system theme and accent colors (Android 12+).
 - **Backup & Restore**:  
   Export and import your configuration via password-encrypted `.dnstoggle` files.
-    > _Note: For security, your encrypted hostnames and Wi-Fi profiles are excluded from cloud backups and must be transferred manually._
+    > _Note: For security, your encrypted hostnames, Wi-Fi profiles, and VPN profiles are excluded from cloud backups and must be transferred manually._
 - **Dynamic Tile Labeling**:  
   Rename the Quick Settings tile.
 - **App Authentication**:  
@@ -57,7 +59,7 @@ By long-pressing the Quick Settings tile, you can access the configuration menu 
 - **USB Debugging Tile**:  
   (_Requires Developer Mode_) Tap the app version number at the bottom of the settings menu 5 times in quick succession to add a USB Debugging Quick Settings tile.
 - **App Shortcuts**:  
-  Includes app shortcuts to toggle Private DNS or open the quick-sepect/settings menu.
+  Includes app shortcuts to toggle Private DNS or open the quick-select/settings menu.
 
 ## Usage
 
@@ -71,7 +73,7 @@ By long-pressing the Quick Settings tile, you can access the configuration menu 
 >
 > **Saved data may disappear**
 >
-> Android's secure Keystore protects your saved Wi-Fi networks and hostnames. If you change your device's lock screen PIN, pattern, or biometric settings, Android may delete the stored data.
+> Android's secure Keystore protects your saved hostnames, Wi-Fi networks, and VPN profiles. If you change your device's lock screen PIN, pattern, or biometric settings, Android may delete the stored data.
 >
 > This encrypted data cannot be transferred to another device via the default Android cloud backup. Please use the app's built-in Export feature before migrating devices.
 
@@ -89,23 +91,25 @@ If you encounter issues not covered here, please [open a support ticket](https:/
     - Ensure **Location Permissions** are set to "Allow all the time". Android requires this to identify Wi-Fi networks in the background.
     - Active **VPNs** or "Private DNS" settings on some devices can mask the SSID.
     - Some devices aggressively kill background apps. If automation stops working, you may need to disable `Battery Optimizations` or enable `Autostart` for DNS Toggle in your system settings.
+- **Per-App VPN Profiles are paused**:  
+  Ensure Shizuku (or a compatible provider) is running or root access is still granted, as Android requires elevated privileges to detect which VPN app is active.
 
 ## Permissions
 
 - **WRITE_SECURE_SETTINGS**:  
-  Required to modify system Private DNS settings. Must be granted via root, Shizuku, or using ADB.
+  Required to modify system Private DNS settings. Must be granted via root, Shizuku, or using ADB. Shizuku or root is also required if you use **Per-App VPN Profiles**.
 - **INTERNET** _(optional)_:  
   Used to verify that your Custom DNS Provider is online and reachable before applying it.
 - **Location & Nearby Devices** _(optional)_:  
   Required only for **Wi-Fi Profiles** automation. Used to identify the Wi-Fi network name (SSID) locally.
 - **Notifications** _(optional)_:  
-  Used for status alerts when Private DNS is automatically adjusted.
+  Used for status alerts when Private DNS is automatically adjusted, and required for background **VPN Override** automation.
 
 ## Privacy
 
 This app is a shortcut for existing system settings. It does not store, collect, or share any personal data. All permission-related activities (such as reading the Wi-Fi SSID) occur strictly on-device for automation purposes.
 
-## Contributing & Translations
+## Contributing & Translations
 
 Contributions are always welcome! Whether you want to add a new feature, fix a bug, or help translate the app into your native language, please check out our [Contributing Guidelines](CONTRIBUTING.md) to get started.
 

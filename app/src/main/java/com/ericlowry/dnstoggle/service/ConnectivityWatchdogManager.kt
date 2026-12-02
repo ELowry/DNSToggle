@@ -106,7 +106,8 @@ class ConnectivityWatchdogManager(
 			// Re-verify validation state after debounce to prevent race conditions if the network gets validated during the delay.
 			val stillNotValidated = activeNetworks.values
 				.find {
-					it.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+					it.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
+							!it.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
 				}
 				?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) != true
 

@@ -125,6 +125,7 @@
 			android:paddingVertical="8dp">
 
 			<TextView
+				android:id="@+id/tvVpnDnsLabel"
 				android:layout_width="0dp"
 				android:layout_height="wrap_content"
 				android:layout_weight="1"
@@ -151,6 +152,168 @@
 				android:src="@drawable/ic_chevron_right"
 				app:tint="?attr/colorOnSurfaceVariant" />
 		</LinearLayout>
+
+		<!-- Per-App VPN Profiles Progressive Components -->
+		<com.google.android.material.divider.MaterialDivider
+			android:id="@+id/dividerVpnProfiles"
+			android:layout_width="match_parent"
+			android:layout_height="wrap_content"
+			android:layout_marginTop="12dp"
+			android:visibility="gone" />
+
+		<LinearLayout
+			android:id="@+id/layoutVpnProfilesToggleSection"
+			android:layout_width="match_parent"
+			android:layout_height="wrap_content"
+			android:layout_marginTop="8dp"
+			android:orientation="vertical"
+			android:visibility="gone">
+
+			<LinearLayout
+				android:id="@+id/rowVpnProfilesToggle"
+				android:layout_width="match_parent"
+				android:layout_height="wrap_content"
+				android:background="@drawable/bg_row_selectable"
+				android:clickable="true"
+				android:focusable="true"
+				android:focusableInTouchMode="false"
+				android:gravity="center_vertical"
+				android:orientation="horizontal"
+				android:paddingHorizontal="4dp"
+				android:paddingVertical="8dp">
+
+				<LinearLayout
+					android:layout_width="0dp"
+					android:layout_height="wrap_content"
+					android:layout_weight="1"
+					android:orientation="vertical">
+
+					<TextView
+						android:layout_width="wrap_content"
+						android:layout_height="wrap_content"
+						android:breakStrategy="balanced"
+						android:text="@string/vpn_profiles_enable_title"
+						android:textAppearance="?attr/textAppearanceBodyLarge" />
+
+					<TextView
+						android:layout_width="wrap_content"
+						android:layout_height="wrap_content"
+						android:layout_marginTop="4dp"
+						android:breakStrategy="high_quality"
+						android:text="@string/vpn_profiles_enable_summary"
+						android:textAppearance="?attr/textAppearanceBodySmall"
+						android:textColor="?attr/colorOnSurfaceVariant" />
+				</LinearLayout>
+
+				<com.google.android.material.materialswitch.MaterialSwitch
+					android:id="@+id/switchVpnProfiles"
+					android:layout_width="wrap_content"
+					android:layout_height="wrap_content"
+					android:layout_marginStart="16dp"
+					android:clickable="false"
+					android:duplicateParentState="true"
+					android:focusable="false" />
+			</LinearLayout>
+
+			<com.google.android.material.button.MaterialButton
+				android:id="@+id/btnHideVpnProfilesPrompt"
+				style="@style/Widget.Material3.Button.TextButton"
+				android:layout_width="wrap_content"
+				android:layout_height="wrap_content"
+				android:layout_marginTop="2dp"
+				android:text="@string/vpn_profiles_hide_until_available"
+				android:visibility="gone" />
+		</LinearLayout>
+
+		<com.google.android.material.card.MaterialCardView
+			android:id="@+id/layoutVpnProfilesOfflineBanner"
+			android:layout_width="match_parent"
+			android:layout_height="wrap_content"
+			android:layout_marginTop="12dp"
+			android:visibility="gone"
+			app:cardBackgroundColor="?attr/colorSurfaceContainer"
+			app:cardCornerRadius="12dp"
+			app:cardElevation="0dp"
+			app:strokeColor="?attr/colorOutlineVariant"
+			app:strokeWidth="1dp">
+
+			<LinearLayout
+				android:layout_width="match_parent"
+				android:layout_height="wrap_content"
+				android:orientation="vertical"
+				android:padding="12dp">
+
+				<TextView
+					android:id="@+id/tvVpnProfilesOfflineNotice"
+					android:layout_width="match_parent"
+					android:layout_height="wrap_content"
+					android:breakStrategy="high_quality"
+					android:text="@string/vpn_profiles_offline_notice"
+					android:textAppearance="?attr/textAppearanceBodySmall"
+					android:textColor="?attr/colorOnSurfaceVariant" />
+
+				<LinearLayout
+					android:layout_width="match_parent"
+					android:layout_height="wrap_content"
+					android:layout_marginTop="8dp"
+					android:orientation="vertical">
+
+					<com.google.android.material.button.MaterialButton
+						android:id="@+id/btnReconnectVpnProfiles"
+						style="@style/Widget.Material3.Button.TonalButton"
+						android:layout_width="wrap_content"
+						android:layout_height="wrap_content"
+						android:text="@string/vpn_profiles_retry_access" />
+
+					<com.google.android.material.button.MaterialButton
+						android:id="@+id/btnHideVpnProfilesOffline"
+						style="@style/Widget.Material3.Button.TextButton"
+						android:layout_width="wrap_content"
+						android:layout_height="wrap_content"
+						android:text="@string/vpn_profiles_hide_until_available" />
+				</LinearLayout>
+			</LinearLayout>
+		</com.google.android.material.card.MaterialCardView>
+
+		<LinearLayout
+			android:id="@+id/layoutVpnProfilesHeader"
+			android:layout_width="match_parent"
+			android:layout_height="wrap_content"
+			android:layout_marginHorizontal="4dp"
+			android:layout_marginTop="12dp"
+			android:gravity="center_vertical"
+			android:orientation="horizontal"
+			android:visibility="gone">
+
+			<TextView
+				android:id="@+id/tvVpnProfilesHeader"
+				android:layout_width="0dp"
+				android:layout_height="wrap_content"
+				android:layout_weight="1"
+				android:text="@string/vpn_profiles_header"
+				android:textAppearance="?attr/textAppearanceBodyLarge"
+				android:textStyle="bold" />
+
+			<ImageButton
+				android:id="@+id/btnAddVpnProfile"
+				android:layout_width="48dp"
+				android:layout_height="48dp"
+				android:background="?attr/selectableItemBackgroundBorderless"
+				android:clickable="true"
+				android:contentDescription="@string/add_vpn_profile"
+				android:focusable="true"
+				android:src="@drawable/ic_add" />
+		</LinearLayout>
+
+		<androidx.recyclerview.widget.RecyclerView
+			android:id="@+id/vpnProfileListContainer"
+			android:layout_width="match_parent"
+			android:layout_height="wrap_content"
+			android:nestedScrollingEnabled="false"
+			android:orientation="vertical"
+			android:visibility="gone"
+			app:layoutManager="androidx.recyclerview.widget.LinearLayoutManager"
+			tools:listitem="@layout/item_vpn_profile" />
 
 	</LinearLayout>
 </com.google.android.material.card.MaterialCardView>

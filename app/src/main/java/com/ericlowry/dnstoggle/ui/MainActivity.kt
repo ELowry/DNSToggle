@@ -1,8 +1,6 @@
 package com.ericlowry.dnstoggle.ui
 
 import android.annotation.SuppressLint
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Intent
 import android.graphics.Color
@@ -49,6 +47,7 @@ import com.ericlowry.dnstoggle.ui.dialog.PermissionDialogHelper
 import com.ericlowry.dnstoggle.ui.dialog.SsidDialogHelper
 //import com.ericlowry.dnstoggle.ui.dialog._InfoNoticeHelper // TEMPORARY INFO
 import com.ericlowry.dnstoggle.util.AuthManager
+import com.ericlowry.dnstoggle.util.ClipboardUtils
 import com.ericlowry.dnstoggle.util.LogoThemingUtil
 import com.ericlowry.dnstoggle.util.PermissionHelper
 import com.ericlowry.dnstoggle.util.RootUtils
@@ -169,6 +168,7 @@ class MainActivity : AppCompatActivity() {
 		super.onResume()
 		dnsViewModel.refreshSystemSettings()
 		dnsViewModel.refreshCurrentSsid()
+		dnsViewModel.refreshElevatedCapabilities()
 		updateMainPermissionUiState()
 		ssidController.updateUiState(PermissionHelper.hasSsidPermissions(this))
 		vpnController.updateUiState(PermissionHelper.hasNotificationPermission(this))
@@ -402,7 +402,19 @@ class MainActivity : AppCompatActivity() {
 			rowVpnDns = findViewById(R.id.rowVpnDns),
 			tvVpnDnsValue = findViewById(R.id.tvVpnDnsValue),
 			vpnPermissionNoticeText = findViewById(R.id.tvVpnPermissionNotice),
-			btnGrantVpnPermission = findViewById(R.id.btnGrantVpnPermission)
+			btnGrantVpnPermission = findViewById(R.id.btnGrantVpnPermission),
+			tvVpnDnsLabel = findViewById(R.id.tvVpnDnsLabel),
+			dividerVpnProfiles = findViewById(R.id.dividerVpnProfiles),
+			layoutVpnProfilesToggleSection = findViewById(R.id.layoutVpnProfilesToggleSection),
+			rowVpnProfilesToggle = findViewById(R.id.rowVpnProfilesToggle),
+			switchVpnProfiles = findViewById(R.id.switchVpnProfiles),
+			btnHideVpnProfilesPrompt = findViewById(R.id.btnHideVpnProfilesPrompt),
+			layoutVpnProfilesOfflineBanner = findViewById(R.id.layoutVpnProfilesOfflineBanner),
+			btnReconnectVpnProfiles = findViewById(R.id.btnReconnectVpnProfiles),
+			btnHideVpnProfilesOffline = findViewById(R.id.btnHideVpnProfilesOffline),
+			layoutVpnProfilesHeader = findViewById(R.id.layoutVpnProfilesHeader),
+			btnAddVpnProfile = findViewById(R.id.btnAddVpnProfile),
+			vpnProfileListContainer = findViewById(R.id.vpnProfileListContainer)
 		)
 
 		miscController.initialize(
@@ -438,6 +450,9 @@ class MainActivity : AppCompatActivity() {
 		miscController.observeViewModel()
 
 		dnsViewModel.isInVpnOverride.observe(this) { _ -> updateOverrideStatusUi() }
+		dnsViewModel.activeVpnProfileOverride.observe(this) { _ -> updateOverrideStatusUi() }
+		dnsViewModel.vpnProfiles.observe(this) { _ -> updateOverrideStatusUi() }
+		dnsViewModel.dnsHostnames.observe(this) { _ -> updateOverrideStatusUi() }
 		dnsViewModel.activeSsidOverride.observe(this) { _ -> updateOverrideStatusUi() }
 		dnsViewModel.currentSsid.observe(this) { _ -> updateOverrideStatusUi() }
 		dnsViewModel.networkProfiles.observe(this) { _ -> updateOverrideStatusUi() }
@@ -522,6 +537,10 @@ class MainActivity : AppCompatActivity() {
 		val currentSsid = dnsViewModel.currentSsid.value
 		val profiles = dnsViewModel.networkProfiles.value ?: emptyList()
 		val currentProfile = profiles.find { it.ssid == currentSsid }
+		val activeVpnKey = dnsViewModel.activeVpnProfileOverride.value
+		val matchedVpnProfile = activeVpnKey?.let { key ->
+			dnsViewModel.vpnProfiles.value?.find { it.toOverrideKey() == key }
+		}
 
 		val container = cardOverrideStatus.parent as? ViewGroup
 		val showCard: Boolean
@@ -529,7 +548,38 @@ class MainActivity : AppCompatActivity() {
 		when {
 			vpnActive -> {
 				showCard = true
-				tvOverrideStatus.text = getString(R.string.status_override_vpn)
+				if (activeVpnKey != null) {
+					val pkgName =
+						matchedVpnProfile?.packageName ?: activeVpnKey.substringBefore("|")
+					val appLabel = try {
+						val appInfo = packageManager.getApplicationInfo(pkgName, 0)
+						packageManager.getApplicationLabel(appInfo).toString()
+					} catch (_: Exception) {
+						pkgName
+					}
+
+					val stateText = when {
+						matchedVpnProfile?.isEnabled == true -> {
+							val hostnameLabel =
+								dnsViewModel.dnsHostnames.value?.find { it.hostname == matchedVpnProfile.targetHostname }
+									?.getDisplayName()
+							hostnameLabel ?: matchedVpnProfile.targetHostname
+							?: getString(R.string.default_dns_label)
+						}
+
+						matchedVpnProfile?.targetMode == Constants.DNS_MODE_OFF -> {
+							getString(R.string.mode_disabled)
+						}
+
+						else -> {
+							getString(R.string.off_label)
+						}
+					}
+					tvOverrideStatus.text =
+						getString(R.string.status_override_vpn_profile, appLabel, stateText)
+				} else {
+					tvOverrideStatus.text = getString(R.string.status_override_vpn)
+				}
 			}
 
 			currentProfile != null && (!currentProfile.isEnabled || currentProfile.targetHostname != null) -> {
@@ -546,6 +596,19 @@ class MainActivity : AppCompatActivity() {
 			activeSsidOverride != null -> {
 				showCard = true
 				tvOverrideStatus.text = getString(R.string.status_override_ssid, activeSsidOverride)
+			}
+
+			matchedVpnProfile?.isBypassMode() == true -> {
+				showCard = true
+				val pkgName = matchedVpnProfile.packageName
+				val appLabel = try {
+					val appInfo = packageManager.getApplicationInfo(pkgName, 0)
+					packageManager.getApplicationLabel(appInfo).toString()
+				} catch (_: Exception) {
+					pkgName
+				}
+				tvOverrideStatus.text =
+					getString(R.string.status_override_vpn_bypassed, appLabel)
 			}
 
 			else -> {
@@ -673,12 +736,10 @@ class MainActivity : AppCompatActivity() {
 			context = this,
 			packageName = packageName,
 			onCopyCommand = { adbCommand ->
-				val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
-				clipboard.setPrimaryClip(
-					ClipData.newPlainText(
-						getString(R.string.adb_command_label),
-						adbCommand
-					)
+				ClipboardUtils.copyToClipboard(
+					this,
+					getString(R.string.adb_command_label),
+					adbCommand
 				)
 				Toast.makeText(this, R.string.command_copied, Toast.LENGTH_SHORT).show()
 			},
@@ -689,9 +750,17 @@ class MainActivity : AppCompatActivity() {
 
 				Toast.makeText(
 					this, when {
-						ShizukuUtils.isAvailable() -> R.string.toast_attempting_shizuku
-						RootUtils.isAvailable() -> R.string.toast_attempting_root
-						else -> R.string.toast_attempting_fallback
+						ShizukuUtils.isAvailable() -> {
+							R.string.toast_attempting_shizuku
+						}
+
+						RootUtils.isAvailable() -> {
+							R.string.toast_attempting_root
+						}
+
+						else -> {
+							R.string.toast_attempting_fallback
+						}
 					}, Toast.LENGTH_SHORT
 				).show()
 
@@ -702,6 +771,7 @@ class MainActivity : AppCompatActivity() {
 				lifecycleScope.launch {
 					val startTime = System.currentTimeMillis()
 					val success = attemptSecureSettingsGrant(this@MainActivity)
+					dnsViewModel.refreshElevatedCapabilities()
 
 					// Artificial delay to ensure toasts are visible and indicate work
 					val elapsedTime = System.currentTimeMillis() - startTime
