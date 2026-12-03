@@ -109,7 +109,11 @@ object DnsPolicyEvaluator {
 							if (network.vpnNetworkHandle != null && network.vpnNetworkHandle == cachedVpnNetworkHandle && cachedVpnPackage != null) {
 								cachedVpnPackage
 							} else {
-								val pkg = vpnPackageResolver(context)
+								var pkg = vpnPackageResolver(context)
+								if (pkg == null) {
+									delay(Constants.VPN_PACKAGE_RESOLVE_RETRY_DELAY_MS.milliseconds)
+									pkg = vpnPackageResolver(context)
+								}
 								if (pkg != null) {
 									cachedVpnNetworkHandle = network.vpnNetworkHandle
 									cachedVpnPackage = pkg
@@ -142,8 +146,10 @@ object DnsPolicyEvaluator {
 					if (matchedVpnProfile != null && matchedVpnProfile.isBypassMode()) {
 						isCurrentVpnBypassed = true
 						dnsSettleJob?.cancel()
+						isTransitioning = false
 						val targetKey = matchedVpnProfile.toOverrideKey()
 						if (isInVpnOverride || activeVpnProfileKey != targetKey) {
+							lastBssid = null
 							prefs.edit {
 								putBoolean(Constants.PREF_IS_IN_VPN_OVERRIDE, false)
 								putString(Constants.PREF_ACTIVE_VPN_PROFILE_OVERRIDE, targetKey)
@@ -280,9 +286,16 @@ object DnsPolicyEvaluator {
 
 				val profiles = NetworkProfileRepository.networkProfiles.value ?: emptyList()
 				val profile = profiles.find { it.ssid == validSsid }
+				val preferredMode = prefs.getString(
+					Constants.PREF_PREFERRED_DNS_MODE,
+					Constants.DNS_MODE_HOSTNAME
+				) ?: Constants.DNS_MODE_HOSTNAME
 				val targetHostname = profile?.targetHostname ?: getGlobalPreferredHostname(context)
-				val isApplyingHostname =
-					(profile == null) || (profile.isEnabled && targetHostname != null)
+				val isApplyingHostname = if (profile == null) {
+					preferredMode == Constants.DNS_MODE_HOSTNAME && targetHostname != null
+				} else {
+					profile.isEnabled && targetHostname != null
+				}
 				val isRoam = currentBssid != null && lastBssid != null && currentBssid != lastBssid
 
 				if (isApplyingHostname && (!isValidated || !hasInternet)) {

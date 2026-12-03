@@ -186,7 +186,6 @@ object ShizukuUtils {
 
 		val userId = android.os.Process.myUid() / 100000
 
-		var dumpSucceeded = false
 		val fastPathResult = try {
 			val vpnDump: String? =
 				if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
@@ -199,24 +198,16 @@ object ShizukuUtils {
 			}
 
 			if (pkg != null) {
-				dumpSucceeded = true
 				pkg
 			} else {
-				var uidResolutionFailed = false
 				val connDump: String? = executeInProcessDump("connectivity")
-				val connPkg = if (connDump != null) {
+				if (connDump != null) {
 					VpnDumpParser.parseActiveVpnPackage(vpnDump, connDump, userId) { uid ->
-						val resolved = context.packageManager.getPackagesForUid(uid)?.firstOrNull()
-						if (resolved == null) {
-							uidResolutionFailed = true
-						}
-						resolved
+						context.packageManager.getPackagesForUid(uid)?.firstOrNull()
 					}
 				} else {
 					null
 				}
-				dumpSucceeded = (connDump != null) && !uidResolutionFailed
-				connPkg
 			}
 		} catch (e: CancellationException) {
 			throw e
@@ -229,10 +220,7 @@ object ShizukuUtils {
 			return fastPathResult
 		}
 
-		if (!dumpSucceeded) {
-			return fetchViaShizukuUserService(context, userId)
-		}
-		return null
+		return fetchViaShizukuUserService(context, userId)
 	}
 
 	private fun userServiceArgs(context: Context): Shizuku.UserServiceArgs =
