@@ -65,7 +65,10 @@ object HostnameRepository {
 						}
 					}
 
-					is EncryptionManager.DecryptResult.KeyInvalidated -> keyInvalidated = true
+					is EncryptionManager.DecryptResult.KeyInvalidated -> {
+						keyInvalidated = true
+					}
+
 					else -> {}
 				}
 			}
@@ -74,7 +77,9 @@ object HostnameRepository {
 				SecurityRepository.setKeyInvalidated(true)
 				encryptedPrefs.edit {
 					remove(Constants.PREF_NETWORK_PROFILES)
+					remove(Constants.PREF_VPN_PROFILES)
 					remove(Constants.PREF_DNS_HOSTNAMES)
+					remove(Constants.PREF_VPN_DNS_HOSTNAME)
 					remove(Constants.PREF_LAST_USED_HOSTNAME)
 				}
 			}
@@ -130,8 +135,6 @@ object HostnameRepository {
 				sharedPreferences.edit {
 					putBoolean(Constants.PREF_VPN_HOSTNAME_REMOVED_WARNING, true)
 				}
-			} else if (next.size == 1 && VpnRepository.vpnDnsHostname.value != null) {
-				VpnRepository.updateVpnDns(offMode, null)
 			}
 
 			saveHostnamesAsync(next)
@@ -139,6 +142,7 @@ object HostnameRepository {
 		}
 
 		NetworkProfileRepository.updateProfilesOnHostnameRemoval(hostname)
+		VpnProfileRepository.updateProfilesOnHostnameRemoval(hostname)
 	}
 
 	fun updateHostname(oldHostname: String, newHostname: String, newLabel: String? = null) {
@@ -159,6 +163,9 @@ object HostnameRepository {
 			saveHostnamesAsync(next)
 			next
 		}
+
+		NetworkProfileRepository.updateProfilesOnHostnameRename(oldHostname, newHostname)
+		VpnProfileRepository.updateProfilesOnHostnameRename(oldHostname, newHostname)
 	}
 
 	fun updateHostnamesOrder(newList: List<DnsHostname>) {

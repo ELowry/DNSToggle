@@ -15,6 +15,7 @@ import androidx.core.content.edit
 import com.ericlowry.dnstoggle.DnsToggleApplication
 import com.ericlowry.dnstoggle.R
 import com.ericlowry.dnstoggle.data.repository.NetworkProfileRepository
+import com.ericlowry.dnstoggle.data.repository.VpnProfileRepository
 import com.ericlowry.dnstoggle.data.repository.VpnRepository
 import com.ericlowry.dnstoggle.service.ConnectivityWatchdogManager
 import com.ericlowry.dnstoggle.service.DnsToggleService
@@ -22,6 +23,8 @@ import com.ericlowry.dnstoggle.service.TileServiceCompat
 import com.ericlowry.dnstoggle.util.EncryptionManager
 import com.ericlowry.dnstoggle.util.NetworkUtils
 import com.ericlowry.dnstoggle.util.NotificationUtils
+import com.ericlowry.dnstoggle.util.VpnDumpParser
+import com.ericlowry.dnstoggle.util.VpnIdentityResolver
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -32,7 +35,7 @@ import kotlin.time.Duration.Companion.milliseconds
 
 /**
  * Handles the logic for deciding which DNS configuration to apply based on current network state.
- * Extracted from WifiMonitoringService to separate policy from Android lifecycle management.
+ * Evaluates Wi-Fi SSID profiles, global VPN overrides, and per-app VPN profiles.
  */
 object DnsPolicyEvaluator {
 	private const val TAG = "DnsPolicyEvaluator"
@@ -42,10 +45,25 @@ object DnsPolicyEvaluator {
 	private var lastBssid: String? = null
 	private var lastNotifiedSsid: String? = null
 	private var hasShownLocationWarning: Boolean = false
+	private var cachedVpnNetworkHandle: Long? = null
+	private var cachedVpnPackage: String? = null
+	private var isCurrentVpnBypassed: Boolean = false
+	private var hasShownVpnDetectionWarning: Boolean = false
+	internal var vpnPackageResolver: suspend (Context) -> String? =
+		{ ctx -> VpnIdentityResolver.resolveActiveVpnPackage(ctx) }
+	internal var elevatedAccessChecker: suspend () -> Boolean =
+		{ VpnIdentityResolver.isElevatedAccessActive() }
 	private val evaluationMutex = Mutex()
 
 	/**
-	 * Evaluates the current network state and applies DNS policies.
+	 * Evaluates current network state and applies matching DNS policies.
+	 *
+	 * @param context Application context
+	 * @param serviceScope CoroutineScope for managing async settle jobs
+	 * @param network Snapshot of CurrentNetwork state
+	 * @param activeNetworks Map of active Network to NetworkCapabilities
+	 * @param watchdogManager ConnectivityWatchdogManager instance
+	 * @param cachedDnsMode Current cached DNS mode string
 	 */
 	fun evaluate(
 		context: Context,
@@ -72,37 +90,156 @@ object DnsPolicyEvaluator {
 
 				val vpnOverrideEnabled =
 					prefs.getBoolean(Constants.PREF_VPN_OVERRIDE_ENABLED, false)
+				val vpnProfilesEnabled =
+					prefs.getBoolean(Constants.PREF_VPN_PROFILES_ENABLED, false)
 				val isInVpnOverride = prefs.getBoolean(Constants.PREF_IS_IN_VPN_OVERRIDE, false)
+				val activeVpnProfileKey =
+					prefs.getString(Constants.PREF_ACTIVE_VPN_PROFILE_OVERRIDE, null)
+				val vpnProfiles = if (vpnProfilesEnabled) {
+					VpnProfileRepository.vpnProfiles.value ?: emptyList()
+				} else {
+					emptyList()
+				}
 
-				if (isVpnActive && vpnOverrideEnabled) {
-					dnsSettleJob?.cancel()
-					watchdogManager.cancelAll()
+				if (isVpnActive) {
+					var matchedVpnProfile: VpnProfile? = null
 
-					if (!isInVpnOverride) {
+					if (vpnProfiles.isNotEmpty()) {
+						val resolvedPackage =
+							if (network.vpnNetworkHandle != null && network.vpnNetworkHandle == cachedVpnNetworkHandle && cachedVpnPackage != null) {
+								cachedVpnPackage
+							} else {
+								val pkg = vpnPackageResolver(context)
+								if (pkg != null) {
+									cachedVpnNetworkHandle = network.vpnNetworkHandle
+									cachedVpnPackage = pkg
+								}
+								pkg
+							}
+
+						if (resolvedPackage != null) {
+							hasShownVpnDetectionWarning = false
+							matchedVpnProfile = vpnProfiles.firstOrNull { profile ->
+								profile.packageName == resolvedPackage &&
+										VpnDumpParser.matchesAddressFilter(
+											network.vpnTunnelAddresses,
+											network.vpnDnsServers,
+											profile.addressFilter
+										)
+							}
+						} else {
+							if (!elevatedAccessChecker() && !hasShownVpnDetectionWarning) {
+								NotificationUtils.showStatusNotification(
+									context,
+									context.getString(R.string.warning_vpn_detection_unavailable)
+								)
+								hasShownVpnDetectionWarning = true
+							}
+							matchedVpnProfile = null
+						}
+					}
+
+					if (matchedVpnProfile != null && matchedVpnProfile.isBypassMode()) {
+						isCurrentVpnBypassed = true
+						dnsSettleJob?.cancel()
+						val targetKey = matchedVpnProfile.toOverrideKey()
+						if (isInVpnOverride || activeVpnProfileKey != targetKey) {
+							prefs.edit {
+								putBoolean(Constants.PREF_IS_IN_VPN_OVERRIDE, false)
+								putString(Constants.PREF_ACTIVE_VPN_PROFILE_OVERRIDE, targetKey)
+							}
+						}
+					} else if (matchedVpnProfile != null && !matchedVpnProfile.isBypassMode()) {
+						isCurrentVpnBypassed = false
+						dnsSettleJob?.cancel()
+						watchdogManager.cancelAll()
+
+						if (!isInVpnOverride || activeVpnProfileKey != matchedVpnProfile.toOverrideKey() || prefs.getString(
+								Constants.PREF_ACTIVE_SSID_OVERRIDE,
+								null
+							) != null
+						) {
+							prefs.edit {
+								putBoolean(Constants.PREF_IS_IN_VPN_OVERRIDE, true)
+								putString(
+									Constants.PREF_ACTIVE_VPN_PROFILE_OVERRIDE,
+									matchedVpnProfile.toOverrideKey()
+								)
+								putString(Constants.PREF_ACTIVE_SSID_OVERRIDE, null)
+							}
+						}
+
+						dnsSettleJob = serviceScope.launch {
+							isTransitioning = true
+							try {
+								delay(Constants.DNS_SETTLE_DELAY_NORMAL_MS.milliseconds)
+								applyVpnProfileDns(context, matchedVpnProfile)
+							} finally {
+								isTransitioning = false
+							}
+						}
+						return@withLock
+					} else {
+						isCurrentVpnBypassed = false
+						if (vpnOverrideEnabled) {
+							dnsSettleJob?.cancel()
+							watchdogManager.cancelAll()
+
+							if (!isInVpnOverride || activeVpnProfileKey != null || prefs.getString(
+									Constants.PREF_ACTIVE_SSID_OVERRIDE,
+									null
+								) != null
+							) {
+								prefs.edit {
+									putBoolean(Constants.PREF_IS_IN_VPN_OVERRIDE, true)
+									putString(Constants.PREF_ACTIVE_VPN_PROFILE_OVERRIDE, null)
+									putString(Constants.PREF_ACTIVE_SSID_OVERRIDE, null)
+								}
+							}
+
+							dnsSettleJob = serviceScope.launch {
+								isTransitioning = true
+								try {
+									delay(Constants.DNS_SETTLE_DELAY_NORMAL_MS.milliseconds)
+									applyVpnDns(context)
+								} finally {
+									isTransitioning = false
+								}
+							}
+							return@withLock
+						} else {
+							if (isInVpnOverride || activeVpnProfileKey != null) {
+								prefs.edit {
+									putBoolean(Constants.PREF_IS_IN_VPN_OVERRIDE, false)
+									putString(Constants.PREF_ACTIVE_VPN_PROFILE_OVERRIDE, null)
+								}
+								if (isInVpnOverride) {
+									dispatchStatusNotification(
+										context,
+										context.getString(R.string.notif_vpn_dns_restored)
+									)
+								}
+							}
+						}
+					}
+				} else {
+					cachedVpnNetworkHandle = null
+					cachedVpnPackage = null
+					isCurrentVpnBypassed = false
+					hasShownVpnDetectionWarning = false
+
+					if (isInVpnOverride || activeVpnProfileKey != null) {
 						prefs.edit {
-							putBoolean(Constants.PREF_IS_IN_VPN_OVERRIDE, true)
-							putString(Constants.PREF_ACTIVE_SSID_OVERRIDE, null)
+							putBoolean(Constants.PREF_IS_IN_VPN_OVERRIDE, false)
+							putString(Constants.PREF_ACTIVE_VPN_PROFILE_OVERRIDE, null)
+						}
+						if (isInVpnOverride) {
+							dispatchStatusNotification(
+								context,
+								context.getString(R.string.notif_vpn_dns_restored)
+							)
 						}
 					}
-
-					dnsSettleJob = serviceScope.launch {
-						isTransitioning = true
-						try {
-							delay(Constants.DNS_SETTLE_DELAY_NORMAL_MS.milliseconds)
-							applyVpnDns(context)
-						} finally {
-							isTransitioning = false
-						}
-					}
-					return@withLock
-				} else if (!isVpnActive && isInVpnOverride) {
-					prefs.edit {
-						putBoolean(Constants.PREF_IS_IN_VPN_OVERRIDE, false)
-					}
-					dispatchStatusNotification(
-						context,
-						context.getString(R.string.notif_vpn_dns_restored)
-					)
 				}
 
 				if (!NetworkUtils.isValidSsid(currentSsid)) {
@@ -136,12 +273,13 @@ object DnsPolicyEvaluator {
 
 					restorePreferredDns(context, watchdogManager)
 					return@withLock
-				} else {
-					hasShownLocationWarning = false
 				}
 
+				val validSsid = currentSsid ?: return@withLock
+				hasShownLocationWarning = false
+
 				val profiles = NetworkProfileRepository.networkProfiles.value ?: emptyList()
-				val profile = profiles.find { it.ssid == currentSsid }
+				val profile = profiles.find { it.ssid == validSsid }
 				val targetHostname = profile?.targetHostname ?: getGlobalPreferredHostname(context)
 				val isApplyingHostname =
 					(profile == null) || (profile.isEnabled && targetHostname != null)
@@ -150,7 +288,7 @@ object DnsPolicyEvaluator {
 				if (isApplyingHostname && (!isValidated || !hasInternet)) {
 					watchdogManager.cancelDebounce()
 					watchdogManager.evaluateConnectivityWatchdog(
-						currentSsid!!,
+						validSsid,
 						wifiCaps,
 						activeNetworks,
 						cachedDnsMode,
@@ -179,10 +317,10 @@ object DnsPolicyEvaluator {
 							if (prefs.getString(
 									Constants.PREF_ACTIVE_SSID_OVERRIDE,
 									null
-								) != currentSsid
+								) != validSsid
 							) {
 								prefs.edit {
-									putString(Constants.PREF_ACTIVE_SSID_OVERRIDE, currentSsid)
+									putString(Constants.PREF_ACTIVE_SSID_OVERRIDE, validSsid)
 								}
 							}
 
@@ -194,17 +332,18 @@ object DnsPolicyEvaluator {
 									applyHostnameDns(
 										context,
 										watchdogManager,
-										currentSsid!!,
+										validSsid,
 										target
 									)
 								} else {
-									restorePreferredDnsSync(
-										context,
-										isFromSettleJob = true
-									)
+									val offMode = prefs.getString(
+										Constants.PREF_DEFAULT_OFF_MODE,
+										Constants.DNS_MODE_OPPORTUNISTIC
+									) ?: Constants.DNS_MODE_OPPORTUNISTIC
+									updateDnsSetting(context, offMode, null)
 								}
 								watchdogManager.evaluateConnectivityWatchdog(
-									currentSsid!!,
+									validSsid,
 									wifiCaps,
 									activeNetworks,
 									cachedDnsMode,
@@ -215,7 +354,7 @@ object DnsPolicyEvaluator {
 								applyOffDns(
 									context,
 									watchdogManager,
-									currentSsid!!,
+									validSsid,
 									profile.targetMode,
 									if (profile.isAutoDetected) {
 										R.string.notif_connectivity_watchdog_disabled
@@ -224,7 +363,7 @@ object DnsPolicyEvaluator {
 									}
 								)
 								watchdogManager.maybeRetryAutoDetectedSsid(
-									currentSsid,
+									validSsid,
 									profile.isAutoDetected,
 									currentBssid
 								) { ssid ->
@@ -253,7 +392,7 @@ object DnsPolicyEvaluator {
 							)
 							watchdogManager.cancelAll()
 							watchdogManager.evaluateConnectivityWatchdog(
-								currentSsid!!,
+								validSsid,
 								wifiCaps,
 								activeNetworks,
 								cachedDnsMode,
@@ -270,6 +409,10 @@ object DnsPolicyEvaluator {
 
 	/**
 	 * Restores the preferred DNS setting asynchronously.
+	 *
+	 * @param context Application context
+	 * @param watchdogManager ConnectivityWatchdogManager instance
+	 * @param immediate True to perform immediate sync restoration without debounce
 	 */
 	fun restorePreferredDns(
 		context: Context,
@@ -281,6 +424,41 @@ object DnsPolicyEvaluator {
 		watchdogManager.restorePreferredDns(immediate) {
 			restorePreferredDnsSync(context)
 		}
+	}
+
+	/**
+	 * Synchronously cancels active settle/watchdog jobs and restores the global preferred DNS
+	 * when the monitoring service is shutting down.
+	 *
+	 * @param context Application or Service context
+	 * @param watchdogManager ConnectivityWatchdogManager instance
+	 */
+	fun restorePreferredDnsImmediateOnShutdown(
+		context: Context,
+		watchdogManager: ConnectivityWatchdogManager
+	) {
+		dnsSettleJob?.cancel()
+		dnsSettleJob = null
+		isTransitioning = false
+		cachedVpnNetworkHandle = null
+		cachedVpnPackage = null
+		isCurrentVpnBypassed = false
+		watchdogManager.cancelAll()
+		restorePreferredDnsSyncInternal(context, isFromSettleJob = true)
+	}
+
+	internal fun resetStateForTesting() {
+		cachedVpnNetworkHandle = null
+		cachedVpnPackage = null
+		isCurrentVpnBypassed = false
+		hasShownVpnDetectionWarning = false
+		lastBssid = null
+		lastNotifiedSsid = null
+		dnsSettleJob?.cancel()
+		dnsSettleJob = null
+		isTransitioning = false
+		vpnPackageResolver = { ctx -> VpnIdentityResolver.resolveActiveVpnPackage(ctx) }
+		elevatedAccessChecker = { VpnIdentityResolver.isElevatedAccessActive() }
 	}
 
 	private suspend fun restorePreferredDnsSync(
@@ -311,6 +489,8 @@ object DnsPolicyEvaluator {
 			sharedPreferences.getBoolean(Constants.PREF_VPN_OVERRIDE_ENABLED, false)
 		val activeSsidOverride =
 			sharedPreferences.getString(Constants.PREF_ACTIVE_SSID_OVERRIDE, null)
+		val activeVpnProfileOverride =
+			sharedPreferences.getString(Constants.PREF_ACTIVE_VPN_PROFILE_OVERRIDE, null)
 
 		val activeNetwork = connectivityManager.activeNetwork
 		val activeCaps = activeNetwork?.let { connectivityManager.getNetworkCapabilities(it) }
@@ -324,8 +504,9 @@ object DnsPolicyEvaluator {
 		}
 		val hasActiveProfileOverride = currentSsid != null && currentProfile?.isEnabled == true
 
-		val vpnActiveOverride = isInVpnOverride && vpnOverrideEnabled
-		val vpnActiveTransport = isVpnActive && vpnOverrideEnabled
+		val vpnActiveOverride =
+			isInVpnOverride && (vpnOverrideEnabled || activeVpnProfileOverride != null)
+		val vpnActiveTransport = isVpnActive && vpnOverrideEnabled && !isCurrentVpnBypassed
 
 		if (vpnActiveOverride ||
 			vpnActiveTransport ||
@@ -419,6 +600,73 @@ object DnsPolicyEvaluator {
 				}
 			}
 		}
+		TileServiceCompat.requestListeningState(
+			context,
+			ComponentName(context, DnsToggleService::class.java)
+		)
+	}
+
+	private fun applyVpnProfileDns(context: Context, profile: VpnProfile) {
+		val appLabel = try {
+			val pm = context.packageManager
+			val appInfo = pm.getApplicationInfo(profile.packageName, 0)
+			pm.getApplicationLabel(appInfo).toString()
+		} catch (_: Exception) {
+			profile.packageName
+		}
+
+		val resolver = context.contentResolver
+		val currentMode = Global.getString(resolver, Constants.SETTINGS_PRIVATE_DNS_MODE)
+		val currentSpecifier = Global.getString(resolver, Constants.SETTINGS_PRIVATE_DNS_SPECIFIER)
+
+		if (profile.isEnabled) {
+			val targetHostname = profile.targetHostname ?: getGlobalPreferredHostname(context)
+			if (targetHostname != null) {
+				if (currentMode != Constants.DNS_MODE_HOSTNAME || currentSpecifier != targetHostname) {
+					try {
+						Global.putString(
+							resolver,
+							Constants.SETTINGS_PRIVATE_DNS_SPECIFIER,
+							targetHostname
+						)
+						updateDnsSetting(context, Constants.DNS_MODE_HOSTNAME, null)
+						dispatchStatusNotification(
+							context,
+							context.getString(R.string.notif_vpn_profile_dns_applied, appLabel)
+						)
+					} catch (e: SecurityException) {
+						Log.e(TAG, "Failed to apply VPN profile DNS hostname", e)
+					}
+				}
+			} else {
+				val app = context.applicationContext as DnsToggleApplication
+				val offMode = app.getPrefs().getString(
+					Constants.PREF_DEFAULT_OFF_MODE,
+					Constants.DNS_MODE_OPPORTUNISTIC
+				) ?: Constants.DNS_MODE_OPPORTUNISTIC
+				if (currentMode != offMode) {
+					updateDnsSetting(context, offMode, null)
+				}
+			}
+		} else {
+			val app = context.applicationContext as DnsToggleApplication
+			val offMode = profile.targetMode ?: app.getPrefs().getString(
+				Constants.PREF_DEFAULT_OFF_MODE,
+				Constants.DNS_MODE_OPPORTUNISTIC
+			) ?: Constants.DNS_MODE_OPPORTUNISTIC
+
+			if (currentMode != offMode) {
+				updateDnsSetting(context, offMode, null)
+				dispatchStatusNotification(
+					context,
+					context.getString(R.string.notif_vpn_profile_dns_applied, appLabel)
+				)
+			}
+		}
+		TileServiceCompat.requestListeningState(
+			context,
+			ComponentName(context, DnsToggleService::class.java)
+		)
 	}
 
 	private fun applyOffDns(

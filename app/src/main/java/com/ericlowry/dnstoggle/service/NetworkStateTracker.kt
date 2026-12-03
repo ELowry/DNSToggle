@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.ConnectivityManager.NetworkCallback
+import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
@@ -32,13 +33,17 @@ class NetworkStateTracker(private val context: Context) {
 	private val connectivityManager =
 		context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
 	private val activeNetworks = ConcurrentHashMap<Network, NetworkCapabilities>()
+	private val activeLinkProperties = ConcurrentHashMap<Network, LinkProperties>()
 	private var networkCallback: NetworkCallback? = null
+	private var registeredWithLocationFlag: Boolean = false
 
 	private val _currentNetwork = MutableStateFlow(CurrentNetwork())
 	val currentNetwork: StateFlow<CurrentNetwork> = _currentNetwork.asStateFlow()
 
 	/**
 	 * Returns a snapshot of currently active networks and their capabilities.
+	 *
+	 * @return Map of Network to NetworkCapabilities
 	 */
 	fun getActiveNetworks(): Map<Network, NetworkCapabilities> = activeNetworks.toMap()
 
@@ -46,8 +51,14 @@ class NetworkStateTracker(private val context: Context) {
 	 * Registers the network callback to start tracking connectivity changes.
 	 */
 	fun startTracking() {
+		val wantsLocationFlag =
+			Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hasLocationPermissionForSsid()
+
 		if (networkCallback != null) {
-			return
+			if (registeredWithLocationFlag == wantsLocationFlag) {
+				return
+			}
+			stopTracking()
 		}
 
 		val networkRequest = NetworkRequest.Builder()
@@ -57,28 +68,33 @@ class NetworkStateTracker(private val context: Context) {
 			.removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_RESTRICTED)
 			.build()
 
-		val hasLocationPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-			context.checkSelfPermission(Manifest.permission.NEARBY_WIFI_DEVICES) == PackageManager.PERMISSION_GRANTED
-		} else {
-			context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-		}
-
-		networkCallback = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-			val flags = if (hasLocationPermission) {
+		val callback = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+			val flags = if (wantsLocationFlag) {
 				NetworkCallback.FLAG_INCLUDE_LOCATION_INFO
 			} else {
 				0
 			}
 			object : NetworkCallback(flags) {
 				override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
-					val oldCaps = activeNetworks[network]
+					val oldCaps = activeNetworks.put(network, caps)
 					if (hasMeaningfulChange(oldCaps, caps)) {
-						activeNetworks[network] = caps
+						updateState()
+					}
+				}
+
+				override fun onLinkPropertiesChanged(
+					network: Network,
+					linkProperties: LinkProperties
+				) {
+					val previous = activeLinkProperties.put(network, linkProperties)
+					val caps = activeNetworks[network]
+					if (caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true && previous != linkProperties) {
 						updateState()
 					}
 				}
 
 				override fun onLost(network: Network) {
+					activeLinkProperties.remove(network)
 					if (activeNetworks.containsKey(network)) {
 						activeNetworks.remove(network)
 						updateState()
@@ -88,14 +104,25 @@ class NetworkStateTracker(private val context: Context) {
 		} else {
 			object : NetworkCallback() {
 				override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
-					val oldCaps = activeNetworks[network]
+					val oldCaps = activeNetworks.put(network, caps)
 					if (hasMeaningfulChange(oldCaps, caps)) {
-						activeNetworks[network] = caps
+						updateState()
+					}
+				}
+
+				override fun onLinkPropertiesChanged(
+					network: Network,
+					linkProperties: LinkProperties
+				) {
+					val previous = activeLinkProperties.put(network, linkProperties)
+					val caps = activeNetworks[network]
+					if (caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true && previous != linkProperties) {
 						updateState()
 					}
 				}
 
 				override fun onLost(network: Network) {
+					activeLinkProperties.remove(network)
 					if (activeNetworks.containsKey(network)) {
 						activeNetworks.remove(network)
 						updateState()
@@ -104,15 +131,18 @@ class NetworkStateTracker(private val context: Context) {
 			}
 		}
 
+		networkCallback = callback
+		registeredWithLocationFlag = wantsLocationFlag
+
 		try {
-			connectivityManager.registerNetworkCallback(networkRequest, networkCallback!!)
+			connectivityManager.registerNetworkCallback(networkRequest, callback)
 		} catch (e: Exception) {
 			Log.e(TAG, "Failed to register network callback", e)
 		}
 	}
 
 	/**
-	 * Unregisters the network callback.
+	 * Unregisters the network callback and resets active network states.
 	 */
 	fun stopTracking() {
 		networkCallback?.let {
@@ -123,6 +153,9 @@ class NetworkStateTracker(private val context: Context) {
 			}
 		}
 		networkCallback = null
+		registeredWithLocationFlag = false
+		activeNetworks.clear()
+		activeLinkProperties.clear()
 	}
 
 	private fun hasMeaningfulChange(
@@ -135,6 +168,13 @@ class NetworkStateTracker(private val context: Context) {
 
 		if (oldCaps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) != newCaps.hasCapability(
 				NetworkCapabilities.NET_CAPABILITY_VALIDATED
+			)
+		) {
+			return true
+		}
+
+		if (oldCaps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) != newCaps.hasCapability(
+				NetworkCapabilities.NET_CAPABILITY_INTERNET
 			)
 		) {
 			return true
@@ -171,35 +211,71 @@ class NetworkStateTracker(private val context: Context) {
 			}
 		}
 
+		if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+			if (newCaps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
+				!newCaps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
+				hasLocationPermissionForSsid()
+			) {
+				val wm =
+					context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+
+				@Suppress("DEPRECATION")
+				val info = wm.connectionInfo
+				val currentSsid = info?.ssid?.stripSsidQuotes()
+				val currentBssid = info?.bssid
+				val validSsid = if (NetworkUtils.isValidSsid(info?.ssid)) {
+					currentSsid
+				} else {
+					null
+				}
+				if (validSsid != _currentNetwork.value.ssid || currentBssid != _currentNetwork.value.bssid) {
+					return true
+				}
+			}
+		}
+
 		return false
 	}
 
 	private fun updateState() {
-		val allCaps = activeNetworks.values
-		val isVpnActive = allCaps.any {
-			it.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+		val vpnEntry = activeNetworks.entries.find {
+			it.value.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
 		}
-		val wifiEntry =
-			activeNetworks.entries.find {
-				it.value.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+		val isVpnActive = vpnEntry != null
+
+		val vpnLinkProps = vpnEntry?.key?.let { vpnNet ->
+			activeLinkProperties[vpnNet] ?: try {
+				connectivityManager.getLinkProperties(vpnNet)
+			} catch (_: Exception) {
+				null
 			}
+		}
+		val vpnNetworkHandle = vpnEntry?.key?.networkHandle
+		val vpnTunnelAddresses = vpnLinkProps?.linkAddresses?.map { it.toString() } ?: emptyList()
+		val vpnDnsServers = vpnLinkProps?.dnsServers?.mapNotNull { it.hostAddress } ?: emptyList()
+
+		val wifiEntry = activeNetworks.entries.find {
+			it.value.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
+					!it.value.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+		}
 		val wifiCaps = wifiEntry?.value
 
-		val hasLocationPermission =
-			if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-				context.checkSelfPermission(Manifest.permission.NEARBY_WIFI_DEVICES) == PackageManager.PERMISSION_GRANTED
-			} else {
-				context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-			}
+		val hasLocationPermission = hasLocationPermissionForSsid()
 
 		val wifiInfo = if (hasLocationPermission) {
 			wifiCaps?.let { caps ->
-				if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+				val transportWifiInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
 					caps.transportInfo as? WifiInfo
+				} else {
+					null
+				}
+				if (transportWifiInfo != null && NetworkUtils.isValidSsid(transportWifiInfo.ssid)) {
+					transportWifiInfo
 				} else {
 					val wm =
 						context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
-					@Suppress("DEPRECATION") wm.connectionInfo
+					@Suppress("DEPRECATION")
+					wm.connectionInfo
 				}
 			}
 		} else {
@@ -228,7 +304,21 @@ class NetworkStateTracker(private val context: Context) {
 			isValidated = isValidated,
 			hasInternet = hasInternet,
 			isCaptivePortal = isCaptivePortal,
-			wifiCapabilities = wifiCaps
+			wifiCapabilities = wifiCaps,
+			vpnNetworkHandle = vpnNetworkHandle,
+			vpnTunnelAddresses = vpnTunnelAddresses,
+			vpnDnsServers = vpnDnsServers
 		)
+	}
+
+	private fun hasLocationPermissionForSsid(): Boolean {
+		val hasFineLocation =
+			context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+		return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+			hasFineLocation &&
+					context.checkSelfPermission(Manifest.permission.NEARBY_WIFI_DEVICES) == PackageManager.PERMISSION_GRANTED
+		} else {
+			hasFineLocation
+		}
 	}
 }

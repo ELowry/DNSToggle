@@ -1,10 +1,8 @@
 package com.ericlowry.dnstoggle.ui.adapter
 
-import android.graphics.Canvas
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.RecyclerView
 import com.ericlowry.dnstoggle.data.DnsViewModel
-import com.ericlowry.dnstoggle.util.MotionUtils
 
 /**
  * Handles drag-and-drop interactions for the SSID profiles list.
@@ -13,7 +11,7 @@ import com.ericlowry.dnstoggle.util.MotionUtils
 class SsidTouchHelperCallback(
 	private val adapter: SsidsAdapter,
 	private val viewModel: DnsViewModel
-) : ItemTouchHelper.SimpleCallback(ItemTouchHelper.UP or ItemTouchHelper.DOWN, 0) {
+) : BaseReorderTouchHelperCallback() {
 
 	override fun isLongPressDragEnabled(): Boolean {
 		return adapter.itemCount > 1
@@ -60,30 +58,6 @@ class SsidTouchHelperCallback(
 		adapter.moveItem(fromPos, toPos)
 		return true
 	}
-
-	override fun onChildDraw(
-		c: Canvas,
-		recyclerView: RecyclerView,
-		viewHolder: RecyclerView.ViewHolder,
-		dX: Float,
-		dY: Float,
-		actionState: Int,
-		isCurrentlyActive: Boolean
-	) {
-		val springyDy = MotionUtils.applySpringyDragConstraints(dY, recyclerView, viewHolder)
-
-		super.onChildDraw(
-			c,
-			recyclerView,
-			viewHolder,
-			dX,
-			springyDy,
-			actionState,
-			isCurrentlyActive
-		)
-	}
-
-	override fun onSwiped(viewHolder: RecyclerView.ViewHolder, direction: Int) {}
 
 	override fun onSelectedChanged(viewHolder: RecyclerView.ViewHolder?, actionState: Int) {
 		super.onSelectedChanged(viewHolder, actionState)

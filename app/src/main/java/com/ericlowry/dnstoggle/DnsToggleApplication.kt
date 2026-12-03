@@ -24,12 +24,14 @@ import com.ericlowry.dnstoggle.data.repository.DnsSettingsRepository
 import com.ericlowry.dnstoggle.data.repository.HostnameRepository
 import com.ericlowry.dnstoggle.data.repository.NetworkProfileRepository
 import com.ericlowry.dnstoggle.data.repository.SecurityRepository
+import com.ericlowry.dnstoggle.data.repository.VpnProfileRepository
 import com.ericlowry.dnstoggle.data.repository.VpnRepository
 import com.ericlowry.dnstoggle.service.DnsToggleService
 import com.ericlowry.dnstoggle.service.TileServiceCompat
 import com.ericlowry.dnstoggle.service.UsbDebuggingTileService
 import com.ericlowry.dnstoggle.service.WifiMonitoringService
 import com.ericlowry.dnstoggle.util.EncryptionManager
+import com.ericlowry.dnstoggle.util.ShizukuUtils
 import com.google.android.material.color.DynamicColors
 import com.google.android.material.color.DynamicColorsOptions
 import kotlinx.coroutines.CoroutineScope
@@ -57,6 +59,7 @@ class DnsToggleApplication : Application() {
 				Constants.PREF_AUTO_SAVE_STATE,
 				Constants.PREF_AUTO_SAVE_HOST,
 				Constants.PREF_VPN_OVERRIDE_ENABLED,
+				Constants.PREF_VPN_PROFILES_ENABLED,
 				Constants.PREF_CONNECTIVITY_WATCHDOG_ENABLED
 			)
 			if (key in monitoringKeys) {
@@ -151,6 +154,8 @@ class DnsToggleApplication : Application() {
 		EncryptionManager.initialize(this)
 		AppSettingsRepository.initialize(this)
 		VpnRepository.initialize(this)
+		ShizukuUtils.initialize()
+		VpnProfileRepository.initialize(this)
 		NetworkProfileRepository.initialize(this)
 		HostnameRepository.initialize(this)
 		DnsSettingsRepository.initialize(this)
@@ -197,6 +202,14 @@ class DnsToggleApplication : Application() {
 				}
 			}
 		}
+
+		applicationScope.launch {
+			VpnProfileRepository.vpnProfiles.collect { profiles ->
+				if (profiles != null) {
+					updateWifiMonitoringRegistration()
+				}
+			}
+		}
 	}
 
 	fun getPrefs(): SharedPreferences {
@@ -220,6 +233,17 @@ class DnsToggleApplication : Application() {
 				Log.e("DnsToggleApplication", "Failed to start foreground service", e)
 			}
 		} else {
+			val prefs = getPrefs()
+			if (prefs.getBoolean(Constants.PREF_IS_IN_VPN_OVERRIDE, false) ||
+				prefs.getString(Constants.PREF_ACTIVE_VPN_PROFILE_OVERRIDE, null) != null ||
+				prefs.getString(Constants.PREF_ACTIVE_SSID_OVERRIDE, null) != null
+			) {
+				prefs.edit {
+					putBoolean(Constants.PREF_IS_IN_VPN_OVERRIDE, false)
+					remove(Constants.PREF_ACTIVE_VPN_PROFILE_OVERRIDE)
+					remove(Constants.PREF_ACTIVE_SSID_OVERRIDE)
+				}
+			}
 			stopService(serviceIntent)
 			detectedSsid = null
 		}
@@ -327,6 +351,9 @@ class DnsToggleApplication : Application() {
 	private fun isWifiMonitoringRequired(): Boolean {
 		val sharedPreferences = getPrefs()
 		val vpnEnabled = sharedPreferences.getBoolean(Constants.PREF_VPN_OVERRIDE_ENABLED, false)
+		val vpnProfilesEnabled =
+			sharedPreferences.getBoolean(Constants.PREF_VPN_PROFILES_ENABLED, false) &&
+					!VpnProfileRepository.vpnProfiles.value.isNullOrEmpty()
 		val autoEnabled = sharedPreferences.getBoolean(Constants.PREF_AUTO_SAVE_STATE, false) ||
 				sharedPreferences.getBoolean(Constants.PREF_AUTO_SAVE_HOST, false) ||
 				sharedPreferences.getBoolean(Constants.PREF_CONNECTIVITY_WATCHDOG_ENABLED, false)
@@ -334,7 +361,7 @@ class DnsToggleApplication : Application() {
 		val profiles = NetworkProfileRepository.networkProfiles.value
 		val hasNetworkProfiles = !profiles.isNullOrEmpty()
 
-		return vpnEnabled || autoEnabled || hasNetworkProfiles
+		return vpnEnabled || vpnProfilesEnabled || autoEnabled || hasNetworkProfiles
 	}
 
 	private fun registerAdbObserver() {

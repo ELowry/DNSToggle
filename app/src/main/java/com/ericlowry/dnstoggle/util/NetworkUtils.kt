@@ -76,14 +76,89 @@ object NetworkUtils {
 			}
 		} ?: false
 
+	enum class HostnameValidationResult {
+		VALID,
+		EMPTY,
+		IP_ADDRESS,
+		URL_OR_PORT,
+		INVALID_FORMAT
+	}
+
+	private val hostnameRegex =
+		"^(([a-zA-Z0-9]|[a-zA-Z0-9][a-zA-Z0-9\\-]*[a-zA-Z0-9])\\.)*([a-zA-Z0-9]*[a-zA-Z][a-zA-Z0-9\\-]*)$".toRegex()
+
 	/**
-	 * Validates if a string is a syntactically valid FQDN for a DNS hostname.
-	 * Max 253 chars, alphanumeric/hyphen segments, no leading/trailing hyphens.
+	 * Strips optional "tls://" scheme and trailing slashes if the user pasted a DoT URI,
+	 * and trims surrounding whitespace.
+	 */
+	fun normalizeDnsHostnameInput(rawInput: String): String {
+		var cleaned = rawInput.trim()
+		if (cleaned.startsWith("tls://", ignoreCase = true)) {
+			cleaned = cleaned.substring(6).trimEnd('/')
+		}
+		return cleaned
+	}
+
+	/**
+	 * Categorizes DNS hostname input so the UI can show targeted error messages
+	 * for raw IP addresses, DoH URLs, or port suffixes.
+	 */
+	fun validateDnsHostname(rawInput: String): HostnameValidationResult {
+		val input = normalizeDnsHostnameInput(rawInput)
+		if (input.isEmpty()) {
+			return HostnameValidationResult.EMPTY
+		}
+
+		// Catch http://, https://, sdns://, paths, etc. before checking ports/IPs
+		if (input.contains("://") || input.contains('/')) {
+			return HostnameValidationResult.URL_OR_PORT
+		}
+
+		// Strip bracketed IPv6 or ":port" suffix to check if the underlying host is a pure IP
+		val hostWithoutPort = when {
+			input.startsWith("[") && input.contains("]") -> {
+				input.substringAfter("[").substringBefore("]")
+			}
+
+			input.count { it == ':' } == 1 -> {
+				input.substringBefore(":")
+			}
+
+			else -> input
+		}
+
+		// Pure IPv4 or IPv6 (with or without port), or all-numeric dot-separated octets like 999.999.999.999
+		val isNumericDotLabel = hostWithoutPort.split(".").all { part ->
+			part.isNotEmpty() && part.all { it.isDigit() }
+		}
+		if (isNumericDotLabel ||
+			(!hostWithoutPort.contains(",") && VpnDumpParser.isValidAddressFilter(hostWithoutPort))
+		) {
+			return HostnameValidationResult.IP_ADDRESS
+		}
+
+		// Valid domain with a ":port" attached (e.g. dns.nextdns.io:853)
+		if (input.contains(':')) {
+			return HostnameValidationResult.URL_OR_PORT
+		}
+
+		return if (input.length <= 253 &&
+			!input.endsWith("-") &&
+			hostnameRegex.matches(input)
+		) {
+			HostnameValidationResult.VALID
+		} else {
+			HostnameValidationResult.INVALID_FORMAT
+		}
+	}
+
+	/**
+	 * Validates if a string is a syntactically valid FQDN/hostname for Android Private DNS (DoT).
+	 * Rejects raw IP addresses, schemes, and ports; max 253 chars; requires a non-numeric TLD/final label.
 	 */
 	fun isValidDnsHostname(hostname: String): Boolean {
-		val hostnameRegex =
-			"^(([a-zA-Z0-9]|[a-zA-Z0-9][a-zA-Z0-9\\-]*[a-zA-Z0-9])\\.)*([A-Za-z0-9]|[A-Za-z0-9][a-zA-Z0-9\\-]*[A-Za-z0-9])$".toRegex()
-		return (hostname.length <= 253) && hostnameRegex.matches(hostname)
+		return validateDnsHostname(hostname) == HostnameValidationResult.VALID &&
+				hostname == normalizeDnsHostnameInput(hostname)
 	}
 
 	private fun getCurrentWifiInfo(context: Context): WifiInfo? {

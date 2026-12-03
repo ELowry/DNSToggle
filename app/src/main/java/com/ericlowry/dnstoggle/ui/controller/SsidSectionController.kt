@@ -205,11 +205,20 @@ class SsidSectionController(
 
 		ssidsAdapter = SsidsAdapter(
 			onToggleClick = { profile ->
+				val nextEnabled = !profile.isEnabled
+				val fallbackOffMode =
+					viewModel.defaultOffMode.value ?: Constants.DNS_MODE_OPPORTUNISTIC
 				viewModel.upsertNetworkProfile(
 					ssid = profile.ssid,
-					isEnabled = !profile.isEnabled,
+					isEnabled = nextEnabled,
 					targetHostname = profile.targetHostname,
-					isAutoDetected = profile.isAutoDetected
+					isAutoDetected = profile.isAutoDetected,
+					targetMode = if (nextEnabled) {
+						null
+					} else {
+						profile.targetMode ?: fallbackOffMode
+					},
+					preserveExistingMode = false
 				)
 			},
 			onEditClick = { profile -> showAddSsidDialog(profile) },
@@ -302,7 +311,8 @@ class SsidSectionController(
 	}
 
 	private fun showWifiMonitoringInfoDialog() {
-		val powerManager = ContextCompat.getSystemService(activity, PowerManager::class.java)!!
+		val powerManager =
+			ContextCompat.getSystemService(activity, PowerManager::class.java) ?: return
 		val isIgnoringBattery = powerManager.isIgnoringBatteryOptimizations(activity.packageName)
 		SsidDialogHelper.showWifiMonitoringInfo(activity, isIgnoringBattery) {
 			onRequestIgnoreBattery()

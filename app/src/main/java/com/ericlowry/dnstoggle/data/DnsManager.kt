@@ -101,14 +101,34 @@ object DnsManager {
 		}
 		val currentSsid = NetworkUtils.getCurrentWifiSsid(context)
 		val isInVpn = sharedPreferences.getBoolean(Constants.PREF_IS_IN_VPN_OVERRIDE, false)
+		val activeVpnProfilePkg =
+			sharedPreferences.getString(Constants.PREF_ACTIVE_VPN_PROFILE_OVERRIDE, null)
 
-		if (isInVpn) {
+		if (isInVpn && activeVpnProfilePkg == null) {
 			if (enabled) {
 				effectiveHostname?.let { hostname ->
 					VpnRepository.updateVpnDns(Constants.DNS_MODE_HOSTNAME, hostname)
 				}
 			} else {
 				VpnRepository.updateVpnDns(targetMode ?: offMode, null)
+			}
+		}
+
+		val autoSaveState = sharedPreferences.getBoolean(Constants.PREF_AUTO_SAVE_STATE, false)
+		val autoSaveHost = sharedPreferences.getBoolean(Constants.PREF_AUTO_SAVE_HOST, false)
+		val isExplicitHostChange = targetHostname != null
+		val shouldInterceptForProfile = currentSsid != null && isFromTile && !isInVpn && (
+				if (isExplicitHostChange) {
+					autoSaveHost
+				} else {
+					autoSaveState
+				}
+				)
+		val previousActiveSsid =
+			sharedPreferences.getString(Constants.PREF_ACTIVE_SSID_OVERRIDE, null)
+		if (shouldInterceptForProfile) {
+			sharedPreferences.edit {
+				putString(Constants.PREF_ACTIVE_SSID_OVERRIDE, currentSsid)
 			}
 		}
 
@@ -136,65 +156,63 @@ object DnsManager {
 			Settings.Global.putString(resolver, Constants.SETTINGS_PRIVATE_DNS_MODE, newMode)
 		} catch (e: SecurityException) {
 			Log.e(TAG, "Failed to update private DNS mode", e)
+			if (shouldInterceptForProfile) {
+				sharedPreferences.edit {
+					putString(Constants.PREF_ACTIVE_SSID_OVERRIDE, previousActiveSsid)
+				}
+			}
 			return ToggleResult.PermissionRequired
 		} catch (e: Exception) {
 			Log.e(TAG, "Unexpected error updating private DNS mode", e)
+			if (shouldInterceptForProfile) {
+				sharedPreferences.edit {
+					putString(Constants.PREF_ACTIVE_SSID_OVERRIDE, previousActiveSsid)
+				}
+			}
 			return ToggleResult.Error
 		}
 
 		var handledByProfile = false
-		if (currentSsid != null && isFromTile && !isInVpn) {
-			val autoSaveState = sharedPreferences.getBoolean(Constants.PREF_AUTO_SAVE_STATE, false)
-			val autoSaveHost = sharedPreferences.getBoolean(Constants.PREF_AUTO_SAVE_HOST, false)
-
-			val isExplicitHostChange = targetHostname != null
-			val shouldInterceptForProfile = if (isExplicitHostChange) {
-				autoSaveHost
+		if (shouldInterceptForProfile && currentSsid != null) {
+			val targetHost = if (enabled && autoSaveHost) {
+				effectiveHostname
 			} else {
-				autoSaveState
+				null
 			}
+			val existingProfile =
+				NetworkProfileRepository.networkProfiles.value?.find { it.ssid == currentSsid }
 
-			if (shouldInterceptForProfile) {
-				val targetHost = if (enabled && autoSaveHost) {
-					effectiveHostname
+			NetworkProfileRepository.upsertNetworkProfile(
+				ssid = currentSsid,
+				isEnabled = enabled,
+				targetHostname = targetHost,
+				isAutoDetected = false,
+				isUnsaved = existingProfile == null,
+				preserveExistingHostname = !enabled,
+				targetMode = if (!enabled) {
+					targetMode
 				} else {
 					null
-				}
-				val existingProfile =
-					NetworkProfileRepository.networkProfiles.value?.find { it.ssid == currentSsid }
+				},
+				preserveExistingMode = enabled
+			)
 
-				NetworkProfileRepository.upsertNetworkProfile(
-					ssid = currentSsid,
-					isEnabled = enabled,
-					targetHostname = targetHost,
-					isAutoDetected = false,
-					isUnsaved = existingProfile == null,
-					preserveExistingHostname = !enabled,
-					targetMode = if (!enabled) {
-						targetMode
-					} else {
-						null
-					},
-					preserveExistingMode = enabled
+			if (forceFeedback || sharedPreferences.getBoolean(
+					Constants.PREF_SHOW_TOAST,
+					true
 				)
-
-				if (forceFeedback || sharedPreferences.getBoolean(
-						Constants.PREF_SHOW_TOAST,
-						true
-					)
-				) {
-					val messageRes = if (enabled) {
-						R.string.notif_wifi_profile_dns_on
-					} else {
-						R.string.notif_wifi_profile_dns_off
-					}
-					NotificationUtils.showStatusNotification(
-						context,
-						context.getString(messageRes, currentSsid)
-					)
+			) {
+				val messageRes = if (enabled) {
+					R.string.notif_wifi_profile_dns_on
+				} else {
+					R.string.notif_wifi_profile_dns_off
 				}
-				handledByProfile = true
+				NotificationUtils.showStatusNotification(
+					context,
+					context.getString(messageRes, currentSsid)
+				)
 			}
+			handledByProfile = true
 		}
 
 		if (!handledByProfile && !isInVpn) {

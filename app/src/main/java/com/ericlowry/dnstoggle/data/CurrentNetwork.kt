@@ -12,5 +12,8 @@ data class CurrentNetwork(
 	val isValidated: Boolean = false,
 	val hasInternet: Boolean = false,
 	val isCaptivePortal: Boolean = false,
-	val wifiCapabilities: NetworkCapabilities? = null
+	val wifiCapabilities: NetworkCapabilities? = null,
+	val vpnNetworkHandle: Long? = null,
+	val vpnTunnelAddresses: List<String> = emptyList(),
+	val vpnDnsServers: List<String> = emptyList()
 )

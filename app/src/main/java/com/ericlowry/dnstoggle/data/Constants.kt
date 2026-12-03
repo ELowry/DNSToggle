@@ -9,9 +9,11 @@ object Constants {
 	const val DNS_MODE_OPPORTUNISTIC = "opportunistic"
 	const val DNS_MODE_HOSTNAME = "hostname"
 	const val DNS_MODE_OFF = "off"
+	const val DNS_MODE_BYPASS = "bypass"
 
 	// Shared Preferences Keys
 	const val PREF_NETWORK_PROFILES = "network_profiles"
+	const val PREF_VPN_PROFILES = "vpn_profiles"
 	const val PREF_AUTO_SAVE_STATE = "pref_auto_save_state"
 	const val PREF_AUTO_SAVE_HOST = "pref_auto_save_host"
 	const val PREF_HIDE_LAUNCHER_ICON = "hide_launcher_icon"
@@ -59,6 +61,9 @@ object Constants {
 	const val PREF_ACTIVE_SSID_OVERRIDE = "active_ssid_override"
 	const val PREF_VPN_HOSTNAME_REMOVED_WARNING = "vpn_hostname_removed_warning"
 	const val PREF_VPN_DNS_MODE = "vpn_dns_mode"
+	const val PREF_VPN_PROFILES_ENABLED = "vpn_profiles_enabled"
+	const val PREF_ELEVATED_METHOD_DETECTED = "elevated_method_detected"
+	const val PREF_ACTIVE_VPN_PROFILE_OVERRIDE = "active_vpn_profile_override"
 
 	// Notification Channels
 	const val CHANNEL_ID_SERVICE = "wifi_monitoring"
@@ -83,6 +88,10 @@ object Constants {
 	const val UI_ARTIFICIAL_DELAY_MS = 5000L
 	const val DEV_HIT_RESET_THRESHOLD_MS = 500L
 	const val PERMISSION_POLLING_INTERVAL_MS = 2000L
+	const val VPN_DUMP_IN_PROCESS_TIMEOUT_MS = 1500L
+	const val VPN_DUMP_SERVICE_TIMEOUT_MS = 3000L
+	const val VPN_DUMP_ROOT_TIMEOUT_MS = 2500L
+	const val ROOT_VERIFY_TIMEOUT_MS = 15000L
 
 	// Thresholds
 	const val USB_DEBUGGING_TILE_THRESHOLD = 5

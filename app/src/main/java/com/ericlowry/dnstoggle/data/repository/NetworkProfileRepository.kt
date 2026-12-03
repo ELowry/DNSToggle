@@ -65,7 +65,10 @@ object NetworkProfileRepository {
 						}
 					}
 
-					is EncryptionManager.DecryptResult.KeyInvalidated -> keyInvalidated = true
+					is EncryptionManager.DecryptResult.KeyInvalidated -> {
+						keyInvalidated = true
+					}
+
 					else -> {}
 				}
 			}
@@ -220,4 +223,22 @@ object NetworkProfileRepository {
 		}
 	}
 
+	internal fun updateProfilesOnHostnameRename(oldHostname: String, newHostname: String) {
+		_networkProfiles.update { current ->
+			val safeCurrent = current ?: emptyList()
+			var changed = false
+			val next = safeCurrent.map {
+				if (it.targetHostname == oldHostname) {
+					changed = true
+					it.copy(targetHostname = newHostname)
+				} else {
+					it
+				}
+			}
+			if (changed) {
+				saveNetworkProfilesAsync(next)
+			}
+			next
+		}
+	}
 }

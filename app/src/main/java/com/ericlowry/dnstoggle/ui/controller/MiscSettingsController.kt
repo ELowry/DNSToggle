@@ -132,10 +132,21 @@ class MiscSettingsController(
 			}
 
 			tvAuthModeSummary.text = when (mode) {
-				Constants.AuthMode.NONE -> activity.getString(R.string.auth_mode_summary_none)
-				Constants.AuthMode.ACTION_ONLY -> activity.getString(R.string.auth_mode_summary_action)
-				Constants.AuthMode.ALWAYS -> activity.getString(R.string.auth_mode_summary_always)
-				else -> activity.getString(R.string.auth_mode_summary_none)
+				Constants.AuthMode.NONE -> {
+					activity.getString(R.string.auth_mode_summary_none)
+				}
+
+				Constants.AuthMode.ACTION_ONLY -> {
+					activity.getString(R.string.auth_mode_summary_action)
+				}
+
+				Constants.AuthMode.ALWAYS -> {
+					activity.getString(R.string.auth_mode_summary_always)
+				}
+
+				else -> {
+					activity.getString(R.string.auth_mode_summary_none)
+				}
 			}
 		}
 
@@ -147,8 +158,13 @@ class MiscSettingsController(
 
 		viewModel.defaultOffMode.observe(activity) { mode ->
 			tvDefaultOffModeValue.text = when (mode) {
-				Constants.DNS_MODE_OFF -> activity.getString(R.string.mode_disabled)
-				else -> activity.getString(R.string.mode_automatic)
+				Constants.DNS_MODE_OFF -> {
+					activity.getString(R.string.mode_disabled)
+				}
+
+				else -> {
+					activity.getString(R.string.mode_automatic)
+				}
 			}
 		}
 

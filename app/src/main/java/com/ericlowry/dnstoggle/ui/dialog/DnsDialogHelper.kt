@@ -3,21 +3,26 @@ package com.ericlowry.dnstoggle.ui.dialog
 import android.app.Activity
 import android.app.Dialog
 import android.content.Context
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.appcompat.app.AlertDialog
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import com.ericlowry.dnstoggle.R
 import com.ericlowry.dnstoggle.data.DnsHostname
+import com.ericlowry.dnstoggle.util.NetworkUtils
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.listitem.ListItemCardView
 import com.google.android.material.listitem.ListItemLayout
 import com.google.android.material.radiobutton.MaterialRadioButton
 import com.google.android.material.textfield.TextInputEditText
+import com.google.android.material.textfield.TextInputLayout
 
 /**
  * Static helper for building DNS-related Material dialogs.
@@ -44,6 +49,8 @@ object DnsDialogHelper {
 				activity.findViewById(android.R.id.content),
 				false
 			)
+		val textInputLayoutHostname =
+			dialogView.findViewById<TextInputLayout>(R.id.textInputLayoutHostname)
 		val etHostname = dialogView.findViewById<TextInputEditText>(R.id.etHostname)
 		val etLabel = dialogView.findViewById<TextInputEditText>(R.id.etLabel)
 
@@ -54,6 +61,15 @@ object DnsDialogHelper {
 				etLabel.setText(it)
 			}
 		}
+
+		etHostname.addTextChangedListener(object : TextWatcher {
+			override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+			override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+				textInputLayoutHostname.error = null
+			}
+
+			override fun afterTextChanged(s: Editable?) {}
+		})
 
 		val dialog = MaterialAlertDialogBuilder(activity)
 			.setTitle(
@@ -66,13 +82,7 @@ object DnsDialogHelper {
 				}
 			)
 			.setView(dialogView)
-			.setPositiveButton(activity.getString(R.string.ok)) { _, _ ->
-				val newHostname = etHostname.text.toString().trim()
-				val newLabel = etLabel.text.toString().trim().takeIf {
-					it.isNotEmpty()
-				}
-				onSave(newHostname, newLabel)
-			}
+			.setPositiveButton(activity.getString(R.string.ok), null)
 			.setNegativeButton(activity.getString(R.string.cancel), null)
 			.create()
 
@@ -81,6 +91,41 @@ object DnsDialogHelper {
 			dialog.window?.let { window ->
 				WindowCompat.getInsetsController(window, etHostname)
 					.show(WindowInsetsCompat.Type.ime())
+			}
+
+			dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+				val rawInput = etHostname.text.toString()
+				val normalizedHostname = NetworkUtils.normalizeDnsHostnameInput(rawInput)
+				val validationResult = NetworkUtils.validateDnsHostname(rawInput)
+
+				when (validationResult) {
+					NetworkUtils.HostnameValidationResult.VALID -> {
+						textInputLayoutHostname.error = null
+						val newLabel = etLabel.text.toString().trim().takeIf { it.isNotEmpty() }
+						onSave(normalizedHostname, newLabel)
+						dialog.dismiss()
+					}
+
+					NetworkUtils.HostnameValidationResult.EMPTY -> {
+						textInputLayoutHostname.error =
+							activity.getString(R.string.error_empty_dns_host)
+					}
+
+					NetworkUtils.HostnameValidationResult.IP_ADDRESS -> {
+						textInputLayoutHostname.error =
+							activity.getString(R.string.error_ip_not_supported_dns_host)
+					}
+
+					NetworkUtils.HostnameValidationResult.URL_OR_PORT -> {
+						textInputLayoutHostname.error =
+							activity.getString(R.string.error_url_or_port_dns_host)
+					}
+
+					NetworkUtils.HostnameValidationResult.INVALID_FORMAT -> {
+						textInputLayoutHostname.error =
+							activity.getString(R.string.error_invalid_dns_host)
+					}
+				}
 			}
 		}
 
@@ -154,13 +199,7 @@ object DnsDialogHelper {
 		val autoItemView = createDnsListItem(
 			activity,
 			listContainer,
-			if (enableStrictOff) {
-				activity.getString(R.string.off_automatic_label)
-			} else {
-				activity.getString(
-					R.string.off_automatic_label
-				)
-			},
+			activity.getString(R.string.off_automatic_label),
 			null,
 			isAutoActive,
 			currentPos++,
