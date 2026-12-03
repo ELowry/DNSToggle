@@ -1,0 +1,1 @@
+- La détéction d'applications VPN est maintenant plus robuste.

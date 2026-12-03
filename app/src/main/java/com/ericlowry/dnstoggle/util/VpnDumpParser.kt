@@ -6,18 +6,18 @@ package com.ericlowry.dnstoggle.util
  */
 object VpnDumpParser {
 	private val userHeaderRegex =
-		Regex("""(?:VPN for user|User)\s+(\d+)""", RegexOption.IGNORE_CASE)
+		Regex("""(?:VPN for user|User|mUserId)\s*[=:]?\s*(\d+)""", RegexOption.IGNORE_CASE)
 	private val userColonPackageRegex =
 		Regex("""^\s*(\d+)\s*:\s*(\S+)""")
 	private val activePackageRegex =
 		Regex(
-			"""\b(?:Active package name|mPackage|Package)\s*[=:]\s*(\S+)""",
+			"""\b(?:Active package name|mPackage|Package|ownerPackage)\s*[=:]\s*(\S+)""",
 			RegexOption.IGNORE_CASE
 		)
 	private val extraPackageRegex =
 		Regex("""extra:\s*(?:VPN:)?([a-zA-Z][a-zA-Z0-9_]*(?:\.[a-zA-Z0-9_]+)+)""")
 	private val ownerUidRegex =
-		Regex("""(?:ownerUid|OwnerUid)\s*[=:]\s*(\d+)""")
+		Regex("""(?:ownerUid|OwnerUid|mOwnerUid)\s*[=:]\s*(\d+)""")
 	private val adminUidsRegex =
 		Regex("""(?:adminUids|AdminUids|administratorUids)\s*[=:]\s*\[\s*(\d+)""")
 	private val packageNamePattern =
@@ -76,6 +76,10 @@ object VpnDumpParser {
 			var inVpnBlock = false
 			var currentBlockExtraPkg: String? = null
 			var currentBlockUid: Int? = null
+			var inCandidateAgentBlock = false
+			var candidateIsConnected = false
+			var candidateHasVpn = false
+			var candidateHasNotVpn = false
 
 			fun processCurrentBlock(): String? {
 				if (!inVpnBlock) {
@@ -102,28 +106,38 @@ object VpnDumpParser {
 				val isNetworkAgentLine =
 					trimmed.startsWith("NetworkAgentInfo[") || trimmed.startsWith("NetworkAgentInfo")
 				if (isNetworkAgentLine || trimmed.isEmpty()) {
+					if (inCandidateAgentBlock && candidateHasVpn && candidateIsConnected && !candidateHasNotVpn) {
+						inVpnBlock = true
+					}
 					val result = processCurrentBlock()
 					if (result != null) {
 						return result
 					}
 					inVpnBlock = false
+					inCandidateAgentBlock = isNetworkAgentLine
+					candidateIsConnected = false
+					candidateHasVpn = false
+					candidateHasNotVpn = false
 					currentBlockExtraPkg = null
 					currentBlockUid = null
 				}
 
-				if (isNetworkAgentLine) {
-					val hasVpnType = line.contains("type: VPN[") ||
-							line.contains("TRANSPORT_VPN") ||
-							line.contains("ni{VPN ") ||
-							line.contains("ni{VPN[") ||
-							line.contains("Transports: VPN")
-					val isConnected = connectedStateRegex.containsMatchIn(line)
-					val hasNotVpn = line.contains("NOT_VPN")
-					if (hasVpnType && isConnected && (!hasNotVpn || line.contains("TRANSPORT_VPN"))) {
-						inVpnBlock = true
+				if (inCandidateAgentBlock) {
+					if (line.contains("type: VPN[") ||
+						line.contains("TRANSPORT_VPN") ||
+						line.contains("ni{VPN ") ||
+						line.contains("ni{VPN[") ||
+						line.contains("Transports: VPN")
+					) {
+						candidateHasVpn = true
 					}
-				}
-				if (inVpnBlock) {
+					if (connectedStateRegex.containsMatchIn(line)) {
+						candidateIsConnected = true
+					}
+					if (line.contains("NOT_VPN") && !line.contains("TRANSPORT_VPN")) {
+						candidateHasNotVpn = true
+					}
+
 					val extraMatch = extraPackageRegex.find(line)
 					if (extraMatch != null) {
 						currentBlockExtraPkg = extraMatch.groupValues[1]
@@ -138,6 +152,9 @@ object VpnDumpParser {
 						}
 					}
 				}
+			}
+			if (inCandidateAgentBlock && candidateHasVpn && candidateIsConnected && !candidateHasNotVpn) {
+				inVpnBlock = true
 			}
 			val result = processCurrentBlock()
 			if (result != null) {
