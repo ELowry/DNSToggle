@@ -1,0 +1,1 @@
+- Reduced notification spamming when automatically swapping between Wi-Fi networks with the same SSID.

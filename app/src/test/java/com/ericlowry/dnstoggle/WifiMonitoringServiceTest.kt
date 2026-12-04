@@ -13,10 +13,12 @@ import com.ericlowry.dnstoggle.data.Constants
 import com.ericlowry.dnstoggle.data.CurrentNetwork
 import com.ericlowry.dnstoggle.data.DnsPolicyEvaluator
 import com.ericlowry.dnstoggle.data.ReachabilityManager
+import com.ericlowry.dnstoggle.data.VpnProfile
 import com.ericlowry.dnstoggle.data.repository.DnsSettingsRepository
 import com.ericlowry.dnstoggle.data.repository.HostnameRepository
 import com.ericlowry.dnstoggle.data.repository.NetworkProfileRepository
 import com.ericlowry.dnstoggle.data.repository.SecurityRepository
+import com.ericlowry.dnstoggle.data.repository.VpnProfileRepository
 import com.ericlowry.dnstoggle.data.repository.VpnRepository
 import com.ericlowry.dnstoggle.service.ConnectivityWatchdogManager
 import com.ericlowry.dnstoggle.service.WifiMonitoringService
@@ -66,6 +68,7 @@ class WifiMonitoringServiceTest {
 		NetworkProfileRepository.ioDispatcher = testDispatcher
 		HostnameRepository.ioDispatcher = testDispatcher
 		VpnRepository.ioDispatcher = testDispatcher
+		VpnProfileRepository.ioDispatcher = testDispatcher
 		ReachabilityManager.ioDispatcher = testDispatcher
 
 		app = ApplicationProvider.getApplicationContext()
@@ -77,6 +80,7 @@ class WifiMonitoringServiceTest {
 
 		SecurityRepository.initialize()
 		VpnRepository.initialize(app)
+		VpnProfileRepository.initialize(app)
 		NetworkProfileRepository.initialize(app)
 		HostnameRepository.initialize(app)
 		DnsSettingsRepository.initialize(app)
@@ -119,6 +123,7 @@ class WifiMonitoringServiceTest {
 		shadowOf(app).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION)
 		shadowOf(app).grantPermissions(Manifest.permission.ACCESS_WIFI_STATE)
 		shadowOf(app).grantPermissions(Manifest.permission.ACCESS_NETWORK_STATE)
+		shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
 
 		connectivityManager =
 			app.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
@@ -127,6 +132,7 @@ class WifiMonitoringServiceTest {
 	}
 
 	private fun resetDnsPolicyEvaluator() {
+		DnsPolicyEvaluator.resetStateForTesting()
 		ReflectionHelpers.setStaticField(DnsPolicyEvaluator::class.java, "isTransitioning", false)
 		val settleJob =
 			ReflectionHelpers.getStaticField<Job?>(DnsPolicyEvaluator::class.java, "dnsSettleJob")
@@ -145,10 +151,12 @@ class WifiMonitoringServiceTest {
 	fun tearDown() {
 		testDispatcher.scheduler.advanceUntilIdle()
 		shadowOf(Looper.getMainLooper()).idle()
+		DnsPolicyEvaluator.resetStateForTesting()
 		Dispatchers.resetMain()
 		NetworkProfileRepository.ioDispatcher = Dispatchers.IO
 		HostnameRepository.ioDispatcher = Dispatchers.IO
 		VpnRepository.ioDispatcher = Dispatchers.IO
+		VpnProfileRepository.ioDispatcher = Dispatchers.IO
 		ReachabilityManager.ioDispatcher = Dispatchers.IO
 	}
 
@@ -326,6 +334,242 @@ class WifiMonitoringServiceTest {
 
 		assertEquals(
 			Constants.DNS_MODE_OPPORTUNISTIC,
+			Settings.Global.getString(app.contentResolver, Constants.SETTINGS_PRIVATE_DNS_MODE)
+		)
+	}
+
+	@Test
+	fun evaluate_disabledWifiProfile_whenAlreadyOff_doesNotFlipModeOrNotify() =
+		runTest(testDispatcher) {
+			val ssid = "OffWifi"
+			NetworkProfileRepository.upsertNetworkProfile(
+				ssid,
+				isEnabled = false,
+				targetHostname = null,
+				targetMode = Constants.DNS_MODE_OFF
+			)
+			testDispatcher.scheduler.advanceUntilIdle()
+
+			Settings.Global.putString(
+				app.contentResolver,
+				Constants.SETTINGS_PRIVATE_DNS_MODE,
+				Constants.DNS_MODE_OFF
+			)
+
+			val notificationManager =
+				app.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+			val shadowNotificationManager = shadowOf(notificationManager)
+			val countBefore = shadowNotificationManager.allNotifications.size
+
+			val watchdogManager =
+				ConnectivityWatchdogManager(app, CoroutineScope(testDispatcher + SupervisorJob()))
+
+			DnsPolicyEvaluator.evaluate(
+				app,
+				CoroutineScope(testDispatcher + SupervisorJob()),
+				CurrentNetwork(
+					ssid = ssid,
+					isVpnActive = false,
+					isValidated = true,
+					hasInternet = true
+				),
+				emptyMap(),
+				watchdogManager,
+				Constants.DNS_MODE_OFF
+			)
+
+			testDispatcher.scheduler.advanceUntilIdle()
+			shadowOf(Looper.getMainLooper()).idle()
+			advanceTimeBy(1000.milliseconds)
+			testDispatcher.scheduler.advanceUntilIdle()
+			shadowOf(Looper.getMainLooper()).idle()
+
+			assertEquals(
+				Constants.DNS_MODE_OFF,
+				Settings.Global.getString(app.contentResolver, Constants.SETTINGS_PRIVATE_DNS_MODE)
+			)
+			assertEquals(countBefore, shadowNotificationManager.allNotifications.size)
+		}
+
+	@Test
+	fun transientSsidLoss_shorterThanDebounce_withBypassVpn_doesNotRestoreOrDuplicateNotify() =
+		runTest(testDispatcher) {
+			val ssid = "HomeWifi"
+			NetworkProfileRepository.upsertNetworkProfile(
+				ssid,
+				isEnabled = false,
+				targetHostname = null,
+				targetMode = Constants.DNS_MODE_OFF
+			)
+			VpnProfileRepository.updateVpnProfilesFromBackup(
+				listOf(
+					VpnProfile(
+						packageName = "com.bypass.vpn",
+						isEnabled = false,
+						targetMode = Constants.DNS_MODE_BYPASS
+					)
+				)
+			)
+			app.getPrefs().edit(commit = true) {
+				putBoolean(Constants.PREF_VPN_PROFILES_ENABLED, true)
+				putString(Constants.PREF_PREFERRED_DNS_MODE, Constants.DNS_MODE_HOSTNAME)
+			}
+			DnsPolicyEvaluator.vpnPackageResolver = { "com.bypass.vpn" }
+			DnsPolicyEvaluator.elevatedAccessChecker = { true }
+
+			Settings.Global.putString(
+				app.contentResolver,
+				Constants.SETTINGS_PRIVATE_DNS_MODE,
+				Constants.DNS_MODE_HOSTNAME
+			)
+			Settings.Global.putString(
+				app.contentResolver,
+				Constants.SETTINGS_PRIVATE_DNS_SPECIFIER,
+				"global.dns.com"
+			)
+
+			val notificationManager =
+				app.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+			val shadowNotificationManager = shadowOf(notificationManager)
+			val countBefore = shadowNotificationManager.allNotifications.size
+
+			val scope = CoroutineScope(testDispatcher + SupervisorJob())
+			val watchdogManager = ConnectivityWatchdogManager(app, scope)
+
+			// Initial evaluation: connected to SSID with bypass VPN
+			DnsPolicyEvaluator.evaluate(
+				app,
+				scope,
+				CurrentNetwork(
+					ssid = ssid,
+					isVpnActive = true,
+					vpnNetworkHandle = 100L,
+					isValidated = true,
+					hasInternet = true
+				),
+				emptyMap(),
+				watchdogManager,
+				Constants.DNS_MODE_HOSTNAME
+			)
+
+			testDispatcher.scheduler.advanceUntilIdle()
+			shadowOf(Looper.getMainLooper()).idle()
+			advanceTimeBy(1000.milliseconds)
+			testDispatcher.scheduler.advanceUntilIdle()
+			shadowOf(Looper.getMainLooper()).idle()
+
+			assertEquals(
+				Constants.DNS_MODE_OFF,
+				Settings.Global.getString(app.contentResolver, Constants.SETTINGS_PRIVATE_DNS_MODE)
+			)
+			val initialNotificationCount = shadowNotificationManager.allNotifications.size
+			assertEquals(countBefore + 1, initialNotificationCount)
+
+			// Transient SSID loss (ssid = null)
+			DnsPolicyEvaluator.evaluate(
+				app,
+				scope,
+				CurrentNetwork(
+					ssid = null,
+					isVpnActive = true,
+					vpnNetworkHandle = 100L,
+					isValidated = true,
+					hasInternet = true
+				),
+				emptyMap(),
+				watchdogManager,
+				Constants.DNS_MODE_OFF
+			)
+
+			testDispatcher.scheduler.advanceUntilIdle()
+			shadowOf(Looper.getMainLooper()).idle()
+			// Advance time by 1000ms (less than 5000ms WATCHDOG_RESTORE_DEBOUNCE_MS)
+			advanceTimeBy(1000.milliseconds)
+			testDispatcher.scheduler.advanceUntilIdle()
+			shadowOf(Looper.getMainLooper()).idle()
+
+			// Reconnect to same SSID before 5000ms debounce expires
+			DnsPolicyEvaluator.evaluate(
+				app,
+				scope,
+				CurrentNetwork(
+					ssid = ssid,
+					isVpnActive = true,
+					vpnNetworkHandle = 100L,
+					isValidated = true,
+					hasInternet = true
+				),
+				emptyMap(),
+				watchdogManager,
+				Constants.DNS_MODE_OFF
+			)
+
+			testDispatcher.scheduler.advanceUntilIdle()
+			shadowOf(Looper.getMainLooper()).idle()
+			advanceTimeBy(1000.milliseconds)
+			testDispatcher.scheduler.advanceUntilIdle()
+			shadowOf(Looper.getMainLooper()).idle()
+
+			// Verify system DNS remained OFF (never restored to global.dns.com)
+			assertEquals(
+				Constants.DNS_MODE_OFF,
+				Settings.Global.getString(app.contentResolver, Constants.SETTINGS_PRIVATE_DNS_MODE)
+			)
+			// Verify no duplicate notification was dispatched
+			assertEquals(initialNotificationCount, shadowNotificationManager.allNotifications.size)
+		}
+
+	@Test
+	fun switchingHostnames_updatesSpecifierAndFlipsMode() = runTest(testDispatcher) {
+		Settings.Global.putString(
+			app.contentResolver,
+			Constants.SETTINGS_PRIVATE_DNS_MODE,
+			Constants.DNS_MODE_HOSTNAME
+		)
+		Settings.Global.putString(
+			app.contentResolver,
+			Constants.SETTINGS_PRIVATE_DNS_SPECIFIER,
+			"hostnameA.com"
+		)
+
+		val ssid = "HostnameWifi"
+		val newHostname = "hostnameB.com"
+		NetworkProfileRepository.upsertNetworkProfile(
+			ssid,
+			isEnabled = true,
+			targetHostname = newHostname
+		)
+		testDispatcher.scheduler.advanceUntilIdle()
+
+		val scope = CoroutineScope(testDispatcher + SupervisorJob())
+		val watchdogManager = ConnectivityWatchdogManager(app, scope)
+
+		DnsPolicyEvaluator.evaluate(
+			app,
+			scope,
+			CurrentNetwork(
+				ssid = ssid,
+				isVpnActive = false,
+				isValidated = true,
+				hasInternet = true
+			),
+			emptyMap(),
+			watchdogManager,
+			Constants.DNS_MODE_HOSTNAME
+		)
+
+		testDispatcher.scheduler.advanceUntilIdle()
+		shadowOf(Looper.getMainLooper()).idle()
+		advanceTimeBy(1000.milliseconds)
+		testDispatcher.scheduler.advanceUntilIdle()
+		shadowOf(Looper.getMainLooper()).idle()
+
+		assertEquals(
+			newHostname,
+			Settings.Global.getString(app.contentResolver, Constants.SETTINGS_PRIVATE_DNS_SPECIFIER)
+		)
+		assertEquals(
+			Constants.DNS_MODE_HOSTNAME,
 			Settings.Global.getString(app.contentResolver, Constants.SETTINGS_PRIVATE_DNS_MODE)
 		)
 	}

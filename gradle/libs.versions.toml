@@ -16,7 +16,7 @@ arch-core = "2.2.0"
 shizuku = "13.1.5"
 dynamicanimation = "1.1.0"
 kotlinx-serialization = "1.13.0"
-biometric = "1.1.0"
+biometric = "1.4.0"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }

@@ -252,7 +252,6 @@ object DnsPolicyEvaluator {
 					dnsSettleJob?.cancel()
 					isTransitioning = false
 					lastBssid = null
-					lastNotifiedSsid = null
 					watchdogManager.cancelAll()
 					if (prefs.getString(Constants.PREF_ACTIVE_SSID_OVERRIDE, null) != null) {
 						prefs.edit {
@@ -529,6 +528,8 @@ object DnsPolicyEvaluator {
 			return
 		}
 
+		lastNotifiedSsid = null
+
 		val preferredMode = sharedPreferences.getString(
 			Constants.PREF_PREFERRED_DNS_MODE,
 			Constants.DNS_MODE_HOSTNAME
@@ -537,16 +538,7 @@ object DnsPolicyEvaluator {
 		if (preferredMode == Constants.DNS_MODE_HOSTNAME) {
 			val hostname = getGlobalPreferredHostname(context)
 			if (hostname != null) {
-				try {
-					Global.putString(
-						context.contentResolver,
-						Constants.SETTINGS_PRIVATE_DNS_SPECIFIER,
-						hostname
-					)
-					updateDnsSetting(context, preferredMode, null)
-				} catch (e: SecurityException) {
-					Log.e(TAG, "Failed to restore preferred DNS specifier", e)
-				}
+				updateDnsSetting(context, preferredMode, null, hostname = hostname)
 			} else {
 				val offMode = sharedPreferences.getString(
 					Constants.PREF_DEFAULT_OFF_MODE,
@@ -601,16 +593,11 @@ object DnsPolicyEvaluator {
 			}
 		} else if (vpnDns != null) {
 			if (currentMode != Constants.DNS_MODE_HOSTNAME || currentSpecifier != vpnDns) {
-				try {
-					Global.putString(resolver, Constants.SETTINGS_PRIVATE_DNS_SPECIFIER, vpnDns)
-					updateDnsSetting(context, Constants.DNS_MODE_HOSTNAME, null)
-					dispatchStatusNotification(
-						context,
-						context.getString(R.string.notif_vpn_dns_applied)
-					)
-				} catch (e: SecurityException) {
-					Log.e(TAG, "Failed to apply VPN DNS hostname", e)
-				}
+				updateDnsSetting(context, Constants.DNS_MODE_HOSTNAME, null, hostname = vpnDns)
+				dispatchStatusNotification(
+					context,
+					context.getString(R.string.notif_vpn_dns_applied)
+				)
 			}
 		}
 		TileServiceCompat.requestListeningState(
@@ -636,20 +623,16 @@ object DnsPolicyEvaluator {
 			val targetHostname = profile.targetHostname ?: getGlobalPreferredHostname(context)
 			if (targetHostname != null) {
 				if (currentMode != Constants.DNS_MODE_HOSTNAME || currentSpecifier != targetHostname) {
-					try {
-						Global.putString(
-							resolver,
-							Constants.SETTINGS_PRIVATE_DNS_SPECIFIER,
-							targetHostname
-						)
-						updateDnsSetting(context, Constants.DNS_MODE_HOSTNAME, null)
-						dispatchStatusNotification(
-							context,
-							context.getString(R.string.notif_vpn_profile_dns_applied, appLabel)
-						)
-					} catch (e: SecurityException) {
-						Log.e(TAG, "Failed to apply VPN profile DNS hostname", e)
-					}
+					updateDnsSetting(
+						context,
+						Constants.DNS_MODE_HOSTNAME,
+						null,
+						hostname = targetHostname
+					)
+					dispatchStatusNotification(
+						context,
+						context.getString(R.string.notif_vpn_profile_dns_applied, appLabel)
+					)
 				}
 			} else {
 				val app = context.applicationContext as DnsToggleApplication
@@ -723,24 +706,25 @@ object DnsPolicyEvaluator {
 				actuallyChanged = true
 			}
 
-			// Force a dummy flip to bypass netd caching
-			val dummyMode = if (newMode == Constants.DNS_MODE_OFF) {
-				Constants.DNS_MODE_OPPORTUNISTIC
-			} else {
-				Constants.DNS_MODE_OFF
+			if (actuallyChanged) {
+				val dummyMode = if (newMode == Constants.DNS_MODE_OFF) {
+					Constants.DNS_MODE_OPPORTUNISTIC
+				} else {
+					Constants.DNS_MODE_OFF
+				}
+				Global.putString(resolver, Constants.SETTINGS_PRIVATE_DNS_MODE, dummyMode)
+				Global.putString(resolver, Constants.SETTINGS_PRIVATE_DNS_MODE, newMode)
 			}
-			Global.putString(resolver, Constants.SETTINGS_PRIVATE_DNS_MODE, dummyMode)
-			Global.putString(resolver, Constants.SETTINGS_PRIVATE_DNS_MODE, newMode)
 
 			ssidForNotification?.let {
 				val app = context.applicationContext as DnsToggleApplication
-				if (!app.isAppInForeground && (actuallyChanged || lastNotifiedSsid != it)) {
+				if (!app.isAppInForeground && actuallyChanged && lastNotifiedSsid != it) {
 					dispatchStatusNotification(
 						context,
 						context.getString(reasonStringResId, it)
 					)
-					lastNotifiedSsid = it
 				}
+				lastNotifiedSsid = it
 			}
 			TileServiceCompat.requestListeningState(
 				context,

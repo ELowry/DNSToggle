@@ -1,0 +1,1 @@
+- Réduction des notifications intempestives lors de la reconnexion à un réseau Wi-Fi avec le même SSID.
