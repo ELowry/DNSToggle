@@ -25,6 +25,11 @@
 		android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"
 		tools:ignore="BatteryLife" />
 	<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+	<!-- USE_EXACT_ALARM is granted at install (API 33+) with no user step; SCHEDULE_EXACT_ALARM covers API 31-32. -->
+	<uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+	<uses-permission
+		android:name="android.permission.SCHEDULE_EXACT_ALARM"
+		android:maxSdkVersion="32" />
 
 	<uses-feature
 		android:name="android.hardware.type.television"
@@ -235,8 +240,13 @@
 			<intent-filter>
 				<action android:name="android.intent.action.BOOT_COMPLETED" />
 				<action android:name="android.intent.action.QUICKBOOT_POWERON" />
+				<action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
 			</intent-filter>
 		</receiver>
+
+		<receiver
+			android:name=".service.TimedToggleReceiver"
+			android:exported="false" />
 	</application>
 
 </manifest>

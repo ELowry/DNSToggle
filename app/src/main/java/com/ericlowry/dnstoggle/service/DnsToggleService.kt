@@ -15,6 +15,7 @@ import com.ericlowry.dnstoggle.DnsToggleApplication
 import com.ericlowry.dnstoggle.R
 import com.ericlowry.dnstoggle.data.Constants
 import com.ericlowry.dnstoggle.data.DnsManager
+import com.ericlowry.dnstoggle.data.TimedToggleManager
 import com.ericlowry.dnstoggle.data.repository.AppSettingsRepository
 import com.ericlowry.dnstoggle.data.repository.HostnameRepository
 import com.ericlowry.dnstoggle.ui.MainActivity
@@ -38,6 +39,8 @@ class DnsToggleService : TileService() {
 
 	override fun onStartListening() {
 		super.onStartListening()
+		// Safety net in case the alarm fired late (Doze) or was lost.
+		TimedToggleManager.reschedule(this)
 		updateTileFromSystemSettings()
 	}
 
@@ -175,6 +178,14 @@ class DnsToggleService : TileService() {
 					}
 				}
 
+				val timer = TimedToggleManager.getActiveTimer(this)
+				val timerSuffix = if (timer != null) {
+					" ⏱ " + android.text.format.DateFormat.getTimeFormat(this)
+						.format(java.util.Date(timer.expiresAtMillis))
+				} else {
+					""
+				}
+
 				tile.subtitle = if (state == Tile.STATE_ACTIVE) {
 					val specifier =
 						Global.getString(contentResolver, Constants.SETTINGS_PRIVATE_DNS_SPECIFIER)
@@ -184,7 +195,7 @@ class DnsToggleService : TileService() {
 						?.find { it.hostname == specifier }
 						?.getDisplayName() ?: specifier
 
-					"$prefix$displayName"
+					"$prefix$displayName$timerSuffix"
 				} else {
 					val currentMode =
 						Global.getString(contentResolver, Constants.SETTINGS_PRIVATE_DNS_MODE)
@@ -193,7 +204,7 @@ class DnsToggleService : TileService() {
 					} else {
 						getString(R.string.off_label)
 					}
-					"$prefix$offLabel"
+					"$prefix$offLabel$timerSuffix"
 				}
 			}
 

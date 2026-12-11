@@ -35,6 +35,9 @@ By long-pressing the Quick Settings tile, you can access the configuration menu 
   Set and label one or more custom Private DNS hostnames you can easily toggle between (e.g., `dns.quad9.net`).
     - Optional automatic DNS hostname reachability check.
     - Automatically detects your active system DNS so you can easily save it to your list.
+- **Timed Toggle**:  
+  Tap the clock row under the Private DNS switch (or **Timer…** in the Quick Settings long-press menu) to turn Private DNS off (or on) for 15 minutes up to 8 hours, then have it switch back by itself. The tile shows when it ends. A timer behaves like a manual toggle: Wi-Fi and VPN rules still apply as usual, and toggling manually cancels it.
+    > _Note: the switch-back uses an exact alarm (`USE_EXACT_ALARM` on Android 13+, `SCHEDULE_EXACT_ALARM` on Android 12). On Android 12 you may need to allow "Alarms & reminders" for DNS Toggle in system settings._
 - **Wi-Fi Profiles**:  
   Automatically set or disable Private DNS when connected to specific Wi-Fi networks, including options to:
     - Auto-save changes to a Wi-Fi network profile when you manually toggle DNS or switch hostnames.

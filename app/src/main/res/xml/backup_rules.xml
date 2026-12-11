@@ -9,6 +9,11 @@
 		domain="sharedpref"
 		path="encrypted_prefs.xml" />
 
+	<!-- A running timer must never be restored onto another device -->
+	<exclude
+		domain="sharedpref"
+		path="timer_prefs.xml" />
+
 	<!-- Exclude fallback backup encryption keys used if keystore is unavailable -->
 	<exclude
 		domain="sharedpref"
