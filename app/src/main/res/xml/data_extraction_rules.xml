@@ -9,6 +9,9 @@
 			path="encrypted_prefs.xml" />
 		<exclude
 			domain="sharedpref"
+			path="timer_prefs.xml" />
+		<exclude
+			domain="sharedpref"
 			path="encryption_fallback_prefs.xml" />
 	</cloud-backup>
 	<device-transfer>
@@ -18,6 +21,9 @@
 		<exclude
 			domain="sharedpref"
 			path="encrypted_prefs.xml" />
+		<exclude
+			domain="sharedpref"
+			path="timer_prefs.xml" />
 		<exclude
 			domain="sharedpref"
 			path="encryption_fallback_prefs.xml" />

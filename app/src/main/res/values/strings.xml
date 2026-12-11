@@ -449,4 +449,29 @@
 	<string name="unsupported_device_title">Unsupported Device</string>
 	<!-- Dialog message explaining that the app cannot function on ChromeOS. -->
 	<string name="unsupported_chromeos_message">DNS Toggle functionality is inherently incompatible with ChromeOS.</string>
+
+	<!-- Button in the quick-select popup that starts a timed Private DNS toggle. -->
+	<string name="timer_button">Timer…</string>
+	<!-- Button in the quick-select popup that cancels the running timer. -->
+	<string name="timer_cancel">Cancel timer</string>
+	<!-- Timer dialog title when Private DNS is currently on. -->
+	<string name="timer_dialog_title_off">Turn Private DNS off for…</string>
+	<!-- Timer dialog title when Private DNS is currently off. -->
+	<string name="timer_dialog_title_on">Turn Private DNS on for…</string>
+	<!-- Duration choices in the timer dialog. Must stay in the same order as TimedToggleManager.DURATION_MINUTES. -->
+	<string-array name="timer_duration_labels">
+		<item>15 minutes</item>
+		<item>30 minutes</item>
+		<item>1 hour</item>
+		<item>2 hours</item>
+		<item>4 hours</item>
+		<item>8 hours</item>
+	</string-array>
+	<!-- Status line while a timer is holding Private DNS off. %1$s is a clock time. -->
+	<string name="timer_status_back_on">Turns back on at %1$s</string>
+	<!-- Status line while a timer is holding Private DNS on. %1$s is a clock time. -->
+	<string name="timer_status_back_off">Turns back off at %1$s</string>
+	<!-- Timer row in the Private DNS card, shown while no timer runs. -->
+	<string name="timer_row_turn_off">Turn off for…</string>
+	<string name="timer_row_turn_on">Turn on for…</string>
 </resources>

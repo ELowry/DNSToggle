@@ -36,6 +36,8 @@ object DnsManager {
 	 * @param isInteractiveMainUi Whether the call originated from the main UI (affects toast display).
 	 * @param forceFeedback Whether to force showing a status notification or toast.
 	 * @param isFromTile Whether the call originated from the Quick Settings tile.
+	 * @param fromTimer Whether the call is made by [TimedToggleManager]. Any other call is a manual
+	 *   change and cancels a running timer.
 	 * @return A [ToggleResult] indicating the outcome of the operation.
 	 */
 	fun togglePrivateDns(
@@ -45,8 +47,13 @@ object DnsManager {
 		targetMode: String? = null,
 		isInteractiveMainUi: Boolean = false,
 		forceFeedback: Boolean = false,
-		isFromTile: Boolean = false
+		isFromTile: Boolean = false,
+		fromTimer: Boolean = false
 	): ToggleResult {
+		if (!fromTimer) {
+			TimedToggleManager.cancel(context)
+		}
+
 		val resolver = context.contentResolver
 		val app = context.applicationContext as DnsToggleApplication
 		val sharedPreferences = app.getPrefs()
