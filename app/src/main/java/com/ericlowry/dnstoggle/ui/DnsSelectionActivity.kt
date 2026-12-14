@@ -23,6 +23,7 @@ import com.ericlowry.dnstoggle.R
 import com.ericlowry.dnstoggle.data.Constants
 import com.ericlowry.dnstoggle.data.DnsHostname
 import com.ericlowry.dnstoggle.data.DnsManager
+import com.ericlowry.dnstoggle.data.TimedToggleManager
 import com.ericlowry.dnstoggle.data.repository.AppSettingsRepository
 import com.ericlowry.dnstoggle.data.repository.HostnameRepository
 import com.ericlowry.dnstoggle.data.repository.NetworkProfileRepository
@@ -32,6 +33,7 @@ import com.ericlowry.dnstoggle.util.AuthManager
 import com.ericlowry.dnstoggle.util.EncryptionManager
 import com.ericlowry.dnstoggle.util.NetworkUtils
 import com.google.android.material.button.MaterialButton
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.listitem.ListItemCardView
 import com.google.android.material.listitem.ListItemLayout
 import com.google.android.material.radiobutton.MaterialRadioButton
@@ -496,6 +498,8 @@ class DnsSelectionActivity : AppCompatActivity() {
 			listContainer.addView(strictItemView)
 		}
 
+		setupTimerControls(dialogView)
+
 		btnSettings.setOnClickListener {
 			if (isAuthPassed) {
 				AuthManager.grantTemporaryAuth()
@@ -503,6 +507,86 @@ class DnsSelectionActivity : AppCompatActivity() {
 			val intent = Intent(this, MainActivity::class.java)
 			startActivity(intent)
 			finish()
+		}
+	}
+
+	/** Runs [action] right away, or after biometric/credential auth if the app requires it. */
+	private fun runWithAuth(action: () -> Unit) {
+		val mode = AppSettingsRepository.authMode.value
+		if ((mode == Constants.AuthMode.ACTION_ONLY || mode == Constants.AuthMode.ALWAYS) && !isAuthPassed) {
+			AuthManager.promptAuthentication(
+				activity = this,
+				title = getString(R.string.auth_prompt_title),
+				subtitle = getString(R.string.auth_prompt_action_subtitle),
+				onSuccess = action,
+				onError = { _, errString ->
+					Toast.makeText(this, errString, Toast.LENGTH_SHORT).show()
+				}
+			)
+		} else {
+			action()
+		}
+	}
+
+	/** Shows the running timer (with a cancel button) or a "Timer…" button to start one. */
+	private fun setupTimerControls(dialogView: View) {
+		val tvTimerStatus = dialogView.findViewById<TextView>(R.id.tvTimerStatus)
+		val btnTimer = dialogView.findViewById<MaterialButton>(R.id.btnTimer)
+		val timer = TimedToggleManager.getActiveTimer(this)
+
+		if (timer != null) {
+			val time = android.text.format.DateFormat.getTimeFormat(this)
+				.format(java.util.Date(timer.expiresAtMillis))
+			tvTimerStatus.text = getString(
+				if (timer.timedEnabled) {
+					R.string.timer_status_back_off
+				} else {
+					R.string.timer_status_back_on
+				},
+				time
+			)
+			tvTimerStatus.visibility = View.VISIBLE
+			btnTimer.setText(R.string.timer_cancel)
+			btnTimer.setOnClickListener {
+				runWithAuth {
+					TimedToggleManager.cancel(this)
+					finish()
+				}
+			}
+			return
+		}
+
+		btnTimer.setOnClickListener {
+			val isCurrentlyOn = Settings.Global.getString(
+				contentResolver,
+				Constants.SETTINGS_PRIVATE_DNS_MODE
+			) == Constants.DNS_MODE_HOSTNAME
+			val enableForTimer = !isCurrentlyOn
+
+			MaterialAlertDialogBuilder(this)
+				.setTitle(
+					if (enableForTimer) {
+						R.string.timer_dialog_title_on
+					} else {
+						R.string.timer_dialog_title_off
+					}
+				)
+				.setItems(R.array.timer_duration_labels) { _, which ->
+					runWithAuth {
+						val result = TimedToggleManager.start(
+							context = this,
+							minutes = TimedToggleManager.DURATION_MINUTES[which],
+							enable = enableForTimer
+						)
+						if (result == DnsManager.ToggleResult.MissingHostname) {
+							Toast.makeText(this, R.string.error_empty_dns_host, Toast.LENGTH_LONG)
+								.show()
+						}
+						finish()
+					}
+				}
+				.setNegativeButton(R.string.cancel, null)
+				.show()
 		}
 	}
 

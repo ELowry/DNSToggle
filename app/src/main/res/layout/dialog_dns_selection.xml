@@ -61,14 +61,39 @@
 				tools:text="Changes apply to MyHomeWiFi"
 				tools:visibility="visible" />
 
-			<com.google.android.material.button.MaterialButton
-				android:id="@+id/btnSettings"
-				style="@style/Widget.Material3.Button.TextButton"
-				android:layout_width="wrap_content"
+			<TextView
+				android:id="@+id/tvTimerStatus"
+				android:layout_width="match_parent"
 				android:layout_height="wrap_content"
-				android:layout_gravity="end"
+				android:layout_marginBottom="8dp"
+				android:gravity="center"
+				android:textAppearance="?attr/textAppearanceBodyMedium"
+				android:textColor="?attr/colorPrimary"
+				android:visibility="gone"
+				tools:text="Turns back on at 14:32"
+				tools:visibility="visible" />
+
+			<LinearLayout
+				android:layout_width="match_parent"
+				android:layout_height="wrap_content"
 				android:layout_marginBottom="24dp"
-				android:text="@string/settings" />
+				android:gravity="end"
+				android:orientation="horizontal">
+
+				<com.google.android.material.button.MaterialButton
+					android:id="@+id/btnTimer"
+					style="@style/Widget.Material3.Button.TextButton"
+					android:layout_width="wrap_content"
+					android:layout_height="wrap_content"
+					android:text="@string/timer_button" />
+
+				<com.google.android.material.button.MaterialButton
+					android:id="@+id/btnSettings"
+					style="@style/Widget.Material3.Button.TextButton"
+					android:layout_width="wrap_content"
+					android:layout_height="wrap_content"
+					android:text="@string/settings" />
+			</LinearLayout>
 		</LinearLayout>
 
 	</LinearLayout>
