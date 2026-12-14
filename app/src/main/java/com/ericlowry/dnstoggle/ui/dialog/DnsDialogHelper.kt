@@ -116,9 +116,19 @@ object DnsDialogHelper {
 							activity.getString(R.string.error_ip_not_supported_dns_host)
 					}
 
-					NetworkUtils.HostnameValidationResult.URL_OR_PORT -> {
+					NetworkUtils.HostnameValidationResult.URL_SCHEME -> {
 						textInputLayoutHostname.error =
-							activity.getString(R.string.error_url_or_port_dns_host)
+							activity.getString(R.string.error_scheme_not_supported_dns_host)
+					}
+
+					NetworkUtils.HostnameValidationResult.URL_PATH -> {
+						textInputLayoutHostname.error =
+							activity.getString(R.string.error_path_not_supported_dns_host)
+					}
+
+					NetworkUtils.HostnameValidationResult.PORT_NOT_ALLOWED -> {
+						textInputLayoutHostname.error =
+							activity.getString(R.string.error_port_not_supported_dns_host)
 					}
 
 					NetworkUtils.HostnameValidationResult.INVALID_FORMAT -> {

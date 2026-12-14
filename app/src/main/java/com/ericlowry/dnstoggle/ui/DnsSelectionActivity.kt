@@ -245,7 +245,7 @@ class DnsSelectionActivity : AppCompatActivity() {
 		fun selectOption(selectedIndex: Int, onSelected: () -> Unit) {
 			listContainer.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
 
-			val performSelection = {
+			val performSelection: () -> Unit = {
 				updateSelectionVisuals(listContainer, selectedIndex)
 
 				listContainer.postDelayed({

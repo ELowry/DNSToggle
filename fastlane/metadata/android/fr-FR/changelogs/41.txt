@@ -1,0 +1,2 @@
+- Clarification des messages d'erreur lors de la saisie d'adresses DNS incompatibles
+- Suppression automatique des slashes en fin de nom de domaine lors de l'enregistrement d'une adresse DNS

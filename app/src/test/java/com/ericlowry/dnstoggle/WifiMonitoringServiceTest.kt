@@ -179,14 +179,6 @@ class WifiMonitoringServiceTest {
 		shadowOf(caps).addTransportType(NetworkCapabilities.TRANSPORT_VPN)
 		shadowOf(caps).addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
 
-		val networkInfo = ShadowNetworkInfo.newInstance(
-			NetworkInfo.DetailedState.CONNECTED,
-			ConnectivityManager.TYPE_VPN,
-			0,
-			true,
-			true
-		)
-		shadowConnectivityManager.addNetwork(network, networkInfo)
 		shadowConnectivityManager.setNetworkCapabilities(network, caps)
 		shadowOf(Looper.getMainLooper()).idle()
 
@@ -246,14 +238,6 @@ class WifiMonitoringServiceTest {
 		shadowOf(caps).addCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
 
 		val network = ShadowNetwork.newInstance(2)
-		val networkInfo = ShadowNetworkInfo.newInstance(
-			NetworkInfo.DetailedState.CONNECTED,
-			ConnectivityManager.TYPE_WIFI,
-			0,
-			true,
-			true
-		)
-		shadowConnectivityManager.addNetwork(network, networkInfo)
 		shadowConnectivityManager.setNetworkCapabilities(network, caps)
 		shadowOf(Looper.getMainLooper()).idle()
 

@@ -80,7 +80,9 @@ object NetworkUtils {
 		VALID,
 		EMPTY,
 		IP_ADDRESS,
-		URL_OR_PORT,
+		URL_SCHEME,
+		URL_PATH,
+		PORT_NOT_ALLOWED,
 		INVALID_FORMAT
 	}
 
@@ -88,63 +90,91 @@ object NetworkUtils {
 		"^(([a-zA-Z0-9]|[a-zA-Z0-9][a-zA-Z0-9\\-]*[a-zA-Z0-9])\\.)*([a-zA-Z0-9]*[a-zA-Z][a-zA-Z0-9\\-]*)$".toRegex()
 
 	/**
-	 * Strips optional "tls://" scheme and trailing slashes if the user pasted a DoT URI,
-	 * and trims surrounding whitespace.
+	 * Trims surrounding whitespace, strips an optional case-insensitive "tls://" prefix,
+	 * and strips trailing slashes only when no scheme or non-empty path segment remains.
 	 */
 	fun normalizeDnsHostnameInput(rawInput: String): String {
-		var cleaned = rawInput.trim()
-		if (cleaned.startsWith("tls://", ignoreCase = true)) {
-			cleaned = cleaned.substring(6).trimEnd('/')
+		var normalizedInput = rawInput.trim()
+		if (normalizedInput.startsWith("tls://", ignoreCase = true)) {
+			normalizedInput = normalizedInput.substring(6)
 		}
-		return cleaned
+		if (!normalizedInput.contains("://")) {
+			val trimmedTrailingSlashes = normalizedInput.trimEnd('/')
+			if (!trimmedTrailingSlashes.contains('/')) {
+				normalizedInput = trimmedTrailingSlashes
+			}
+		}
+		return normalizedInput
 	}
 
 	/**
 	 * Categorizes DNS hostname input so the UI can show targeted error messages
-	 * for raw IP addresses, DoH URLs, or port suffixes.
+	 * for raw IP addresses, URL schemes, URL paths, or port suffixes.
 	 */
 	fun validateDnsHostname(rawInput: String): HostnameValidationResult {
-		val input = normalizeDnsHostnameInput(rawInput)
-		if (input.isEmpty()) {
+		val normalizedInput = normalizeDnsHostnameInput(rawInput)
+		if (normalizedInput.isEmpty()) {
 			return HostnameValidationResult.EMPTY
 		}
 
-		// Catch http://, https://, sdns://, paths, etc. before checking ports/IPs
-		if (input.contains("://") || input.contains('/')) {
-			return HostnameValidationResult.URL_OR_PORT
+		val hasScheme = normalizedInput.contains("://")
+		val withoutScheme = if (hasScheme) {
+			normalizedInput.substringAfter("://")
+		} else {
+			normalizedInput
 		}
 
-		// Strip bracketed IPv6 or ":port" suffix to check if the underlying host is a pure IP
-		val hostWithoutPort = when {
-			input.startsWith("[") && input.contains("]") -> {
-				input.substringAfter("[").substringBefore("]")
+		val hasPathQueryOrFragment = withoutScheme.any { it == '/' || it == '?' || it == '#' }
+		val authorityPart = withoutScheme
+			.substringBefore('/')
+			.substringBefore('?')
+			.substringBefore('#')
+
+		val extractedHost = when {
+			authorityPart.startsWith("[") && authorityPart.contains("]") -> {
+				authorityPart.substringAfter("[").substringBefore("]")
 			}
 
-			input.count { it == ':' } == 1 -> {
-				input.substringBefore(":")
+			authorityPart.count { it == ':' } == 1 -> {
+				authorityPart.substringBefore(":")
 			}
 
-			else -> input
+			else -> {
+				authorityPart
+			}
 		}
 
-		// Pure IPv4 or IPv6 (with or without port), or all-numeric dot-separated octets like 999.999.999.999
-		val isNumericDotLabel = hostWithoutPort.split(".").all { part ->
-			part.isNotEmpty() && part.all { it.isDigit() }
-		}
-		if (isNumericDotLabel ||
-			(!hostWithoutPort.contains(",") && VpnDumpParser.isValidAddressFilter(hostWithoutPort))
-		) {
+		val isNumericDotLabel =
+			extractedHost.isNotEmpty() && extractedHost.split(".").all { label ->
+				label.isNotEmpty() && label.all { character -> character.isDigit() }
+			}
+		val isIpLiteral = extractedHost.isNotEmpty() && (
+				isNumericDotLabel ||
+						(!extractedHost.contains(",") && VpnDumpParser.isValidAddressFilter(
+							extractedHost
+						))
+				)
+
+		if (isIpLiteral) {
 			return HostnameValidationResult.IP_ADDRESS
 		}
 
-		// Valid domain with a ":port" attached (e.g. dns.nextdns.io:853)
-		if (input.contains(':')) {
-			return HostnameValidationResult.URL_OR_PORT
+		if (hasScheme) {
+			return HostnameValidationResult.URL_SCHEME
 		}
 
-		return if (input.length <= 253 &&
-			!input.endsWith("-") &&
-			hostnameRegex.matches(input)
+		if (hasPathQueryOrFragment) {
+			return HostnameValidationResult.URL_PATH
+		}
+
+		if (authorityPart.contains(':')) {
+			return HostnameValidationResult.PORT_NOT_ALLOWED
+		}
+
+		return if (
+			normalizedInput.length <= 253 &&
+			!normalizedInput.endsWith("-") &&
+			hostnameRegex.matches(normalizedInput)
 		) {
 			HostnameValidationResult.VALID
 		} else {

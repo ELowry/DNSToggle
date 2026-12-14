@@ -37,8 +37,8 @@ android {
 		applicationId = "com.ericlowry.dnstoggle"
 		minSdk = 28
 		targetSdk = 37
-		versionCode = 40
-		versionName = "3.2.2"
+		versionCode = 41
+		versionName = "3.2.3"
 
 		testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 	}

@@ -1,0 +1,2 @@
+- Clearer error messages when entering incompatible DNS addresses
+- Automatically trim accidental trailing slashes when saving a DNS hostname

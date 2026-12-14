@@ -66,8 +66,8 @@ object RootUtils {
 				os.writeBytes("exit\n")
 				os.flush()
 
-				process.inputStream.bufferedReader().use { it.readText() }
-				process.errorStream.bufferedReader().use { it.readText() }
+				drainInputStream(process.inputStream)
+				drainInputStream(process.errorStream)
 
 				val granted = process.waitFor() == 0
 				if (granted) {
@@ -115,7 +115,7 @@ object RootUtils {
 					os.flush()
 
 					val stdout = process.inputStream.bufferedReader().use { it.readText() }
-					process.errorStream.bufferedReader().use { it.readText() }
+					drainInputStream(process.errorStream)
 
 					val exitCode = process.waitFor()
 					if (exitCode == 0 && stdout.contains("uid=0")) {
@@ -246,6 +246,15 @@ object RootUtils {
 			} catch (_: Exception) {
 			}
 			process?.destroy()
+		}
+	}
+
+	private fun drainInputStream(inputStream: java.io.InputStream) {
+		val discardBuffer = ByteArray(DEFAULT_BUFFER_SIZE)
+		inputStream.use { stream ->
+			while (stream.read(discardBuffer) != -1) {
+				// Drain stream buffer to prevent child process deadlock
+			}
 		}
 	}
 }

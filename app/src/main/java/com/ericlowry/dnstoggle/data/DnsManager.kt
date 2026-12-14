@@ -117,7 +117,7 @@ object DnsManager {
 		val autoSaveState = sharedPreferences.getBoolean(Constants.PREF_AUTO_SAVE_STATE, false)
 		val autoSaveHost = sharedPreferences.getBoolean(Constants.PREF_AUTO_SAVE_HOST, false)
 		val isExplicitHostChange = targetHostname != null
-		val shouldInterceptForProfile = currentSsid != null && isFromTile && !isInVpn && (
+		val shouldInterceptForProfile = isFromTile && !isInVpn && (
 				if (isExplicitHostChange) {
 					autoSaveHost
 				} else {
@@ -126,7 +126,7 @@ object DnsManager {
 				)
 		val previousActiveSsid =
 			sharedPreferences.getString(Constants.PREF_ACTIVE_SSID_OVERRIDE, null)
-		if (shouldInterceptForProfile) {
+		if (currentSsid != null && shouldInterceptForProfile) {
 			sharedPreferences.edit {
 				putString(Constants.PREF_ACTIVE_SSID_OVERRIDE, currentSsid)
 			}
@@ -156,7 +156,7 @@ object DnsManager {
 			Settings.Global.putString(resolver, Constants.SETTINGS_PRIVATE_DNS_MODE, newMode)
 		} catch (e: SecurityException) {
 			Log.e(TAG, "Failed to update private DNS mode", e)
-			if (shouldInterceptForProfile) {
+			if (currentSsid != null && shouldInterceptForProfile) {
 				sharedPreferences.edit {
 					putString(Constants.PREF_ACTIVE_SSID_OVERRIDE, previousActiveSsid)
 				}
@@ -164,7 +164,7 @@ object DnsManager {
 			return ToggleResult.PermissionRequired
 		} catch (e: Exception) {
 			Log.e(TAG, "Unexpected error updating private DNS mode", e)
-			if (shouldInterceptForProfile) {
+			if (currentSsid != null && shouldInterceptForProfile) {
 				sharedPreferences.edit {
 					putString(Constants.PREF_ACTIVE_SSID_OVERRIDE, previousActiveSsid)
 				}
@@ -173,7 +173,7 @@ object DnsManager {
 		}
 
 		var handledByProfile = false
-		if (shouldInterceptForProfile && currentSsid != null) {
+		if (currentSsid != null && shouldInterceptForProfile) {
 			val targetHost = if (enabled && autoSaveHost) {
 				effectiveHostname
 			} else {
